@@ -292,22 +292,14 @@ function update(dt) {
   }
 }
 
-/* ---------- touch: part the rain, ripples ---------- */
-let finger = null, ripples = [];
+/* ---------- touch: part the rain ---------- */
+let finger = null;
 const PR = 95;
 function part(x, y) {
   if (!finger) return 1;
   const d = Math.hypot(x - finger.x, y - finger.y);
   if (d >= PR) return 1;
   const t = d / PR; return t * t * (3 - 2 * t);
-}
-function rippleBoost(x, y, now) {
-  let best = 0;
-  for (const r of ripples) {
-    const age = (now - r.t0) / 1100, rad = age * Math.max(W, H) * 0.75, d = Math.abs(Math.hypot(x - r.x, y - r.y) - rad);
-    if (d < 34) best = Math.max(best, (1 - d / 34) * (1 - age));
-  }
-  return best;
 }
 
 /* ---------- hidden message ---------- */
@@ -370,15 +362,12 @@ function draw(now) {
       blit(ctx, A, leadSlot(g[r * cols + i]), cx, cy, L.al * part(cx, cy) * (inBox ? 0.2 : 1));
     }
   }
-  // 5. clock glow and tap ripples on the front layer
-  ripples = ripples.filter(r => now - r.t0 < 1100);
-  if ((S.clock && mask) || ripples.length) {
+  // 5. clock glow on the front layer
+  if (S.clock && mask) {
     const {cols, rows, g, cell, A} = front;
     for (let r = 0; r < rows; r++) for (let i = 0; i < cols; i++) {
       const j = r * cols + i, cx = (i + .5) * cell, cy = (r + .5) * cell;
-      let a = S.clock && mask && mask[j] ? 0.7 : 0;
-      if (ripples.length) a = Math.max(a, rippleBoost(cx, cy, now) * 0.85);
-      if (a > 0.02) blit(ctx, A, leadSlot(g[j]), cx, cy, a * part(cx, cy));
+      if (mask[j]) blit(ctx, A, leadSlot(g[j]), cx, cy, 0.7 * part(cx, cy));
     }
   }
   // 6. hidden message, decoding left to right
@@ -414,7 +403,7 @@ function draw(now) {
 }
 
 let showEdges = false;
-const VERSION = 'v5';
+const VERSION = 'v6';
 function info() {
   const ps = getComputedStyle($('probe')), px = k => Math.round(parseFloat(ps[k]) || 0);
   const mode = matchMedia('(display-mode: standalone)').matches ? 'standalone' : matchMedia('(display-mode: fullscreen)').matches ? 'fullscreen' : 'browser';
@@ -526,7 +515,6 @@ cv.addEventListener('pointerup', endPtr);
 cv.addEventListener('pointercancel', endPtr);
 function tap(x, y) {
   const now = performance.now();
-  ripples.push({x: x + offX, y: y + offY, t0: now});
   requestWake();
   hint.classList.add('off');
   if (sheet.classList.contains('open')) { closeSheet(); lastTap = 0; return; }   // tap the rain to dismiss
