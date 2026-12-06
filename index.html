@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Code Rain">
+<meta name="theme-color" content="#000000">
+<title>Matrix Code Rain</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3)" href="launch-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3)" href="launch-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3)" href="launch-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3)" href="launch-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:812px) and (-webkit-device-pixel-ratio:3)" href="launch-1125x2436.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1+Code:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a screensaver — no chrome, just the rain; controls only when asked.
+   IDEA: a phosphor terminal with glyph columns falling at three depths.
+   PICTURE: the full-bleed canvas, edge to edge, under the notch.
+   COLOUR and TYPE: black ground, phosphor green, white lead glyph; M PLUS 1 Code (has kana).
+   LAYOUT: canvas fills the screen; a tap raises a scrolling sheet of controls. */
+:root{color-scheme:dark;--g:#3dff6e;--ink:#d8ffe0;--dim:rgba(216,255,224,.65);--line:rgba(61,255,110,.4)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
+body{color:var(--ink);font:16px/1.4 "M PLUS 1 Code",ui-monospace,Menlo,monospace;-webkit-user-select:none;user-select:none}
+canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;touch-action:none}
+.pill{position:fixed;left:50%;transform:translateX(-50%);padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:rgba(0,0,0,.65);color:var(--g);font-size:14px;white-space:nowrap;transition:opacity .6s;pointer-events:none}
+#hint{bottom:calc(24px + env(safe-area-inset-bottom))}
+#badge{top:calc(14px + env(safe-area-inset-top))}
+.off{opacity:0}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-width:600px;margin:0 auto;max-height:calc(100dvh - env(safe-area-inset-top) - 10px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:16px max(18px,env(safe-area-inset-left)) calc(18px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-right));background:rgba(3,12,5,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(105%);transition:transform .28s ease}
+.sheet.open{transform:none}
+@media (prefers-reduced-motion:reduce){.sheet{transition:none}}
+.top{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-16px;margin:-16px -4px 4px;padding:12px 4px 4px;background:inherit}
+h1{margin:0;font-size:20px;font-weight:500;color:var(--g)}
+h2{margin:14px 0 2px;font-size:13px;font-weight:500;color:var(--dim)}
+.grid{display:grid;gap:0 28px}
+@media (orientation:landscape) and (max-height:540px){.sheet{max-width:none}.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.row{display:grid;grid-template-columns:6.2em minmax(0,1fr) 2.4em;align-items:center;gap:10px}
+.row output{text-align:right;color:var(--g)}
+input[type=range]{width:100%;height:44px;accent-color:var(--g);background:transparent}
+.sw{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 4px}
+.sw button{width:44px;height:44px;border-radius:50%;border:2px solid transparent;cursor:pointer}
+.sw button[aria-pressed=true]{border-color:#fff;box-shadow:0 0 12px currentColor}
+.tog{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:12px;cursor:pointer}
+.tog input{appearance:none;-webkit-appearance:none;flex:none;width:50px;height:30px;border-radius:15px;background:#233;position:relative;cursor:pointer;transition:background .2s;margin:0}
+.tog input::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#cfe;transition:transform .2s}
+.tog input:checked{background:#1f9a43}.tog input:checked::after{transform:translateX(20px)}
+select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#020a04;color:var(--ink);font:inherit;font-size:16px;-webkit-user-select:text;user-select:text}
+.field{display:grid;gap:6px;margin:8px 0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 5.5em;gap:8px}
+.acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
+.btn{flex:1 1 28%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--g);font:inherit;cursor:pointer;white-space:nowrap}
+.btn:focus-visible,.sw button:focus-visible,.tog input:focus-visible,select:focus-visible,input[type=text]:focus-visible,.x:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.x{min-height:44px;min-width:44px;border:0;background:none;color:var(--ink);font:inherit;font-size:26px;cursor:pointer}
+.note{margin:4px 0 0;font-size:13px;color:var(--dim)}
+.note:empty{display:none}
+.tip{margin:14px 0 0;font-size:13px;color:var(--dim);line-height:1.6}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Falling green code characters"></canvas>
+<div class="pill" id="hint">Loading…</div>
+<div class="pill off" id="badge">Paused · double-tap to resume</div>
+
+<div class="sheet" id="sheet" role="dialog" aria-label="Rain settings">
+  <div class="top"><h1>Code Rain</h1><button class="x" id="close" aria-label="Close settings">×</button></div>
+  <div class="grid">
+    <div>
+      <h2>Motion</h2>
+      <div class="row"><label for="speed">Speed</label><input type="range" id="speed" min="1" max="10"><output id="speedO"></output></div>
+      <div class="row"><label for="size">Glyph size</label><input type="range" id="size" min="10" max="32"><output id="sizeO"></output></div>
+      <div class="row"><label for="trail">Trail</label><input type="range" id="trail" min="1" max="10"><output id="trailO"></output></div>
+      <h2>Colour</h2>
+      <div class="sw" id="sw" role="group" aria-label="Colour"></div>
+      <h2>Characters</h2>
+      <div class="field"><select id="set" aria-label="Character set">
+        <option value="kana">Japanese (film style)</option><option value="bin">Binary 0 1</option>
+        <option value="latin">Letters and numbers</option><option value="custom">My own characters</option></select>
+        <input type="text" id="custom" placeholder="Type the characters to use" maxlength="60" aria-label="Custom characters" hidden>
+      </div>
+      <label class="tog"><span>Mirror characters</span><input type="checkbox" id="mirror"></label>
+      <label class="tog"><span>Depth (3 layers)</span><input type="checkbox" id="depth"></label>
+    </div>
+    <div>
+      <h2>Hidden message · how often</h2>
+      <div class="field two">
+        <input type="text" id="msg" placeholder="Wake up, Neo…" maxlength="80" aria-label="Hidden message">
+        <select id="every" aria-label="How often the message appears">
+          <option value="10">10 s</option><option value="20">20 s</option>
+          <option value="40">40 s</option><option value="60">60 s</option></select>
+      </div>
+      <h2>Screen</h2>
+      <label class="tog"><span>Clock in the rain</span><input type="checkbox" id="clock"></label>
+      <label class="tog"><span>Keep screen on</span><input type="checkbox" id="wake"></label>
+      <p class="note" id="wakeNote"></p>
+      <label class="tog"><span>Battery saver</span><input type="checkbox" id="saver"></label>
+      <p class="note">Battery saver runs at 30 fps with one layer. When iPhone Low Power Mode is on, the phone also slows the animation down itself.</p>
+    </div>
+  </div>
+  <div class="acts">
+    <button class="btn" id="pause">Pause</button>
+    <button class="btn" id="full" hidden>Full screen</button>
+    <button class="btn" id="reset">Reset</button>
+  </div>
+  <p class="tip">Tap: settings · Double-tap: pause · Drag: part the rain.<br>For a full-screen app: open this page in Safari, tap Share, then “Add to Home Screen”.</p>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+const off = document.createElement('canvas'), octx = off.getContext('2d');
+const FONT = '"M PLUS 1 Code","Hiragino Kaku Gothic ProN","Hiragino Sans",monospace';
+const COLORS = [{n:'Green',c:'#3dff6e'},{n:'Cyan',c:'#38e8ff'},{n:'Red',c:'#ff3b4a'},{n:'Violet',c:'#b46bff'},{n:'White',c:'#e8e8e8'},{n:'Rainbow',c:'rainbow'}];
+let KANA = '';
+for (let i = 0x30A1; i <= 0x30F6; i++) KANA += String.fromCharCode(i);
+KANA += '0123456789Z:=*+-<>¦|';
+const SETS = {kana: KANA, bin: '01', latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'};
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const DEF = {speed: reduce ? 3 : 5, size: 18, trail: 5, color: 0, set: 'kana', custom: '', mirror: true, depth: true,
+             msg: '', every: 20, clock: false, wake: false, saver: false};
+let S = {...DEF};
+try { Object.assign(S, JSON.parse(localStorage.getItem('rain2') || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem('rain2', JSON.stringify(S)); } catch (e) {} };
+const uniq = s => [...new Set([...s])];
+const rand = n => (Math.random() * n) | 0;
+
+/* ---------- glyph atlas: each character drawn once, reused every frame ---------- */
+const AC = 32;                 // atlas columns
+let chars = [], N = 0, rainN = 0, cmap = new Map();
+function rainChars() {
+  if (S.set === 'custom') { const c = uniq(S.custom.replace(/\s/g, '')); if (c.length) return c; }
+  return uniq(SETS[S.set] || KANA);
+}
+function buildChars() {
+  const r = rainChars();
+  rainN = r.length;
+  chars = uniq(r.join('') + S.msg.replace(/\s/g, ''));
+  N = chars.length;
+  cmap = new Map(chars.map((c, i) => [c, i]));
+}
+// slots: [0,N) normal, [N,2N) mirrored, [2N,3N) bright lead with glow
+function buildAtlas(cell) {
+  const px = Math.ceil(cell * dpr * 1.6), rowsA = Math.ceil(N * 3 / AC);
+  const a = document.createElement('canvas');
+  a.width = AC * px; a.height = rowsA * px;
+  const c = a.getContext('2d');
+  c.font = `500 ${Math.round(cell * dpr * 0.9)}px ${FONT}`;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const col = COLORS[S.color].c, glow = col === 'rainbow' ? '#ffffff' : col;
+  for (let s = 0; s < N * 3; s++) {
+    const kind = (s / N) | 0;
+    c.save();
+    c.translate((s % AC) * px + px / 2, ((s / AC) | 0) * px + px / 2);
+    if (kind === 1) c.scale(-1, 1);
+    if (kind === 2) { c.shadowColor = glow; c.shadowBlur = cell * dpr * 0.45; c.fillStyle = '#f4fff6'; }
+    else c.fillStyle = '#fff';
+    c.fillText(chars[s % N], 0, 0);
+    c.restore();
+  }
+  return {a, px};
+}
+function blit(c, A, s, cx, cy, alpha) {
+  const sz = A.px / dpr;
+  c.globalAlpha = alpha;
+  c.drawImage(A.a, (s % AC) * A.px, ((s / AC) | 0) * A.px, A.px, A.px, cx - sz / 2, cy - sz / 2, sz, sz);
+}
+const randSlot = () => { const i = rand(rainN); return S.mirror && S.set === 'kana' && Math.random() < 0.5 ? i + N : i; };
+const leadSlot = s => (s % N) + 2 * N;
+
+/* ---------- layers: a brightness grid per depth ---------- */
+const LAY = [{k: .55, al: .32, vm: .5}, {k: .75, al: .58, vm: .75}, {k: 1, al: 1, vm: 1, front: true}];
+let W = 0, H = 0, dpr = 1;
+function newCol(L, i, first) {
+  L.head[i] = first ? -Math.random() * L.rows * 1.2 : -1 - Math.random() * L.rows * 0.5;
+  L.v[i] = (0.6 + Math.random() * 0.8) * L.vm;
+  L.last[i] = Math.floor(L.head[i]);
+}
+function sizeLayer(L, keep) {
+  const cell = S.size * L.k, cols = Math.ceil(W / cell), rows = Math.ceil(H / cell) + 1;
+  const b = new Float32Array(cols * rows), g = new Uint16Array(cols * rows);
+  const head = new Float32Array(cols), v = new Float32Array(cols), last = new Int32Array(cols);
+  const old = keep && L.b && L.cell === cell ? L : null;
+  Object.assign(L, {cell, cols, rows, b, g, head, v, last});
+  for (let i = 0; i < cols; i++) {
+    if (old && i < old.ocols) { head[i] = old.ohead[i]; v[i] = old.ov[i]; last[i] = old.olast[i]; }
+    else newCol(L, i, true);
+  }
+  if (old) for (let r = 0; r < Math.min(rows, old.orows); r++) for (let i = 0; i < Math.min(cols, old.ocols); i++) {
+    b[r * cols + i] = old.ob[r * old.ocols + i]; g[r * cols + i] = old.og[r * old.ocols + i];
+  }
+  for (let j = 0; j < g.length; j++) if (!b[j]) g[j] = randSlot();
+  L.ob = b; L.og = g; L.ohead = head; L.ov = v; L.olast = last; L.ocols = cols; L.orows = rows;
+}
+function rebuildAtlases() { for (const L of LAY) L.A = buildAtlas(S.size * L.k); }
+function refreshGlyphs() { for (const L of LAY) if (L.g) for (let j = 0; j < L.g.length; j++) L.g[j] = randSlot(); }
+function resize(keep) {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = off.width = Math.round(W * dpr); cv.height = off.height = Math.round(H * dpr);
+  for (const L of LAY) sizeLayer(L, keep);
+  maskKey = '';
+}
+const layers = () => (S.depth && !S.saver) ? LAY : [LAY[2]];
+
+/* ---------- clock: 3x5 pixel digits lit up by the rain ---------- */
+const F5 = {'0':'111101101101111','1':'010110010010111','2':'111001111100111','3':'111001111001111','4':'101101111001001',
+  '5':'111100111001111','6':'111100111101111','7':'111001001001001','8':'111101111101111','9':'111101111001111',':':'01010'};
+const h12 = (() => { try { const h = new Intl.DateTimeFormat([], {hour: 'numeric'}).resolvedOptions().hourCycle; return h === 'h12' || h === 'h11'; } catch (e) { return false; } })();
+function timeStr() {
+  const d = new Date(), m = String(d.getMinutes()).padStart(2, '0');
+  return h12 ? (d.getHours() % 12 || 12) + ':' + m : String(d.getHours()).padStart(2, '0') + ':' + m;
+}
+let mask = null, maskKey = '', box = null;
+function buildMask(L) {
+  const t = timeStr(), key = t + L.cols + 'x' + L.rows;
+  if (key === maskKey) return;
+  maskKey = key; mask = new Uint8Array(L.cols * L.rows);
+  // on a narrow (portrait) screen stack hours over minutes so the digits can be bigger
+  const [hh, mm] = t.split(':').map(x => x.padStart(2, ' '));
+  const lineW = str => [...str].reduce((a, ch) => a + (ch === ':' ? 1 : 3) + 1, -1);
+  const inline = { lines: [t], w: lineW(t), h: 5 }, stacked = { lines: [hh, mm], w: 7, h: 11 };
+  const fit = o => Math.floor(Math.min(L.cols * 0.86 / o.w, L.rows * 0.62 / o.h));
+  const lay = fit(stacked) >= fit(inline) && L.rows > L.cols ? stacked : inline, s = Math.max(1, fit(lay));
+  const y0 = Math.floor(L.rows * 0.4 - lay.h * s / 2);
+  { const bw = lay.w * s * L.cell, bh = lay.h * s * L.cell, bx = (W - bw) / 2, by = y0 * L.cell;
+    box = {x0: bx - L.cell, y0: by - L.cell, x1: bx + bw + L.cell, y1: by + bh + L.cell}; }
+  lay.lines.forEach((line, li) => {
+    let x = Math.floor((L.cols - lineW(line) * s) / 2);
+    for (const ch of line) {
+      const w = ch === ':' ? 1 : 3, bits = F5[ch];
+      if (bits) for (let r = 0; r < 5; r++) for (let c = 0; c < w; c++) if (bits[r * w + c] === '1')
+        for (let dy = 0; dy < s; dy++) for (let dx = 0; dx < s; dx++) {
+          const R = y0 + (li * 6 + r) * s + dy, C = x + c * s + dx;
+          if (R >= 0 && R < L.rows && C >= 0 && C < L.cols) mask[R * L.cols + C] = 1;
+        }
+      x += (w + 1) * s;
+    }
+  });
+}
+
+/* ---------- simulation ---------- */
+function update(dt) {
+  const base = 2.5 + S.speed * 2.2, trailS = 0.25 + S.trail * 0.22, fade = dt / trailS;
+  for (const L of layers()) {
+    const {cols, rows, b, g, head, v, last} = L;
+    for (let j = 0; j < b.length; j++) if (b[j] > 0) b[j] = b[j] > fade ? b[j] - fade : 0;
+    for (let i = 0; i < cols; i++) {
+      head[i] += v[i] * base * dt;
+      const r = Math.floor(head[i]);
+      while (last[i] < r) {
+        const rr = ++last[i];
+        if (rr >= 0 && rr < rows) { const j = rr * cols + i; b[j] = 1; g[j] = randSlot(); }
+      }
+      if (r >= 0 && r < rows && Math.random() < dt * 14) g[r * cols + i] = randSlot();   // lead flicker
+      if (head[i] - v[i] * base * trailS > rows + 1) newCol(L, i, false);
+    }
+    // characters inside the trails keep changing, like the film
+    let m = b.length * 0.18 * dt; m = (m | 0) + (Math.random() < m % 1 ? 1 : 0);
+    const useMask = L.front && S.clock && mask;
+    for (let k = 0; k < m; k++) { const j = rand(b.length); if (b[j] > 0.04 || (useMask && mask[j])) g[j] = randSlot(); }
+  }
+}
+
+/* ---------- touch: part the rain, ripples ---------- */
+let finger = null, ripples = [];
+const PR = 95;
+function part(x, y) {
+  if (!finger) return 1;
+  const d = Math.hypot(x - finger.x, y - finger.y);
+  if (d >= PR) return 1;
+  const t = d / PR; return t * t * (3 - 2 * t);
+}
+function rippleBoost(x, y, now) {
+  let best = 0;
+  for (const r of ripples) {
+    const age = (now - r.t0) / 1100, rad = age * Math.max(W, H) * 0.75, d = Math.abs(Math.hypot(x - r.x, y - r.y) - rad);
+    if (d < 34) best = Math.max(best, (1 - d / 34) * (1 - age));
+  }
+  return best;
+}
+
+/* ---------- hidden message ---------- */
+let msg = null, msgNext = performance.now() + 5000;
+function wrap(text, max) {
+  const out = []; let line = '';
+  for (let w of text.split(/\s+/)) {
+    while ([...w].length > max) { if (line) { out.push(line); line = ''; } out.push([...w].slice(0, max).join('')); w = [...w].slice(max).join(''); }
+    if (!line) line = w; else if ([...line].length + 1 + [...w].length <= max) line += ' ' + w; else { out.push(line); line = w; }
+  }
+  if (line) out.push(line);
+  return out.slice(0, 4);
+}
+
+/* ---------- render ---------- */
+function draw(now) {
+  const Ls = layers(), front = LAY[2], col = COLORS[S.color].c;
+  if (S.clock) buildMask(front);
+  // 1. trails, white, onto the offscreen canvas
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  octx.globalCompositeOperation = 'source-over'; octx.globalAlpha = 1;
+  octx.clearRect(0, 0, off.width, off.height);
+  octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const L of Ls) {
+    const {cols, rows, b, g, cell, A} = L, useMask = L.front && S.clock;
+    for (let r = 0; r < rows; r++) for (let i = 0; i < cols; i++) {
+      const j = r * cols + i;
+      let a = b[j] > 0.01 ? b[j] * Math.sqrt(b[j]) * L.al : 0;
+      const cx = (i + .5) * cell, cy = (r + .5) * cell;
+      if (useMask && mask[j]) a = 1;
+      else if (S.clock && box && cx > box.x0 && cx < box.x1 && cy > box.y0 && cy < box.y1) a *= 0.1;
+      if (a <= 0.01) continue;
+      if (finger) a *= part(cx, cy);
+      blit(octx, A, g[j], cx, cy, a);
+    }
+  }
+  // 2. tint everything in one pass
+  octx.setTransform(1, 0, 0, 1, 0, 0);
+  octx.globalAlpha = 1; octx.globalCompositeOperation = 'source-in';
+  if (col === 'rainbow') {
+    const gr = octx.createLinearGradient(0, 0, off.width, off.height), t = now / 40;
+    for (let k = 0; k <= 6; k++) gr.addColorStop(k / 6, `hsl(${(k * 60 + t) % 360} 100% 62%)`);
+    octx.fillStyle = gr;
+  } else octx.fillStyle = col;
+  octx.fillRect(0, 0, off.width, off.height);
+  octx.globalCompositeOperation = 'source-over';
+  // 3. compose on black
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.drawImage(off, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // 4. glowing lead characters
+  for (const L of Ls) {
+    const {cols, rows, g, head, cell, A} = L;
+    for (let i = 0; i < cols; i++) {
+      const r = Math.floor(head[i]);
+      if (r < 0 || r >= rows) continue;
+      const cx = (i + .5) * cell, cy = (r + .5) * cell;
+      const inBox = S.clock && box && cx > box.x0 && cx < box.x1 && cy > box.y0 && cy < box.y1;
+      blit(ctx, A, leadSlot(g[r * cols + i]), cx, cy, L.al * part(cx, cy) * (inBox ? 0.2 : 1));
+    }
+  }
+  // 5. clock glow and tap ripples on the front layer
+  ripples = ripples.filter(r => now - r.t0 < 1100);
+  if ((S.clock && mask) || ripples.length) {
+    const {cols, rows, g, cell, A} = front;
+    for (let r = 0; r < rows; r++) for (let i = 0; i < cols; i++) {
+      const j = r * cols + i, cx = (i + .5) * cell, cy = (r + .5) * cell;
+      let a = S.clock && mask && mask[j] ? 0.7 : 0;
+      if (ripples.length) a = Math.max(a, rippleBoost(cx, cy, now) * 0.85);
+      if (a > 0.02) blit(ctx, A, leadSlot(g[j]), cx, cy, a * part(cx, cy));
+    }
+  }
+  // 6. hidden message, decoding left to right
+  const text = S.msg.trim();
+  if (!msg && text && now >= msgNext) {
+    const lines = wrap(text, Math.max(4, front.cols - 2));
+    msg = {lines, t0: now, row: Math.floor(front.rows * (0.2 + Math.random() * 0.5))};
+  }
+  if (msg) {
+    const age = now - msg.t0, dur = 5200;
+    if (age > dur || !text) { msg = null; msgNext = now + S.every * 1000; }
+    else {
+      const fa = Math.min(1, age / 400, (dur - age) / 800), {cell, A, cols} = front;
+      msg.lines.forEach((line, li) => {
+        const cs = [...line], c0 = Math.floor((cols - cs.length) / 2);
+        cs.forEach((ch, k) => {
+          if (ch === ' ' || !cmap.has(ch)) return;
+          const cx = (c0 + k + .5) * cell, cy = (msg.row + li + .5) * cell;
+          ctx.globalAlpha = fa * 0.85; ctx.fillStyle = '#000';
+          ctx.fillRect(cx - cell / 2, cy - cell / 2, cell, cell);
+          const done = age > 200 + (k + li * 6) * 70;
+          blit(ctx, A, done ? cmap.get(ch) + 2 * N : 2 * N + rand(rainN), cx, cy, fa);
+        });
+      });
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
+let last = performance.now(), lastDraw = 0, paused = false, running = false;
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (S.saver && now - lastDraw < 31) return;
+  const dt = Math.min((now - last) / 1000, 0.1); last = now; lastDraw = now;
+  if (!paused) update(dt);
+  draw(now);
+}
+
+/* ---------- controls ---------- */
+const sheet = $('sheet'), hint = $('hint'), badge = $('badge');
+const sw = $('sw');
+sw.innerHTML = COLORS.map((c, i) => `<button aria-label="${c.n}" data-i="${i}" style="background:${c.c === 'rainbow' ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : c.c};color:${c.c === 'rainbow' ? '#fff' : c.c}"></button>`).join('');
+function syncUI() {
+  for (const k of ['speed', 'size', 'trail']) { $(k).value = S[k]; $(k + 'O').textContent = S[k]; }
+  for (const k of ['mirror', 'depth', 'clock', 'wake', 'saver']) $(k).checked = !!S[k];
+  $('set').value = S.set; $('custom').value = S.custom; $('custom').hidden = S.set !== 'custom';
+  $('msg').value = S.msg; $('every').value = String(S.every);
+  sw.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.i === S.color));
+}
+async function loadFont(extra) {
+  try { await Promise.race([document.fonts.load(`500 24px "M PLUS 1 Code"`, KANA + extra), new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+}
+async function glyphsChanged() {
+  await loadFont(S.custom + S.msg);
+  buildChars(); rebuildAtlases(); refreshGlyphs();
+}
+for (const k of ['speed', 'trail']) $(k).addEventListener('input', e => { S[k] = +e.target.value; $(k + 'O').textContent = S[k]; save(); });
+$('size').addEventListener('input', e => { S.size = +e.target.value; $('sizeO').textContent = S.size; save(); rebuildAtlases(); resize(false); });
+sw.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.color = +b.dataset.i; save(); syncUI(); rebuildAtlases(); });
+$('set').addEventListener('change', e => { S.set = e.target.value; save(); syncUI(); glyphsChanged(); });
+let deb;
+for (const k of ['custom', 'msg']) $(k).addEventListener('input', e => {
+  S[k] = e.target.value; save(); clearTimeout(deb);
+  deb = setTimeout(() => { glyphsChanged(); if (k === 'msg') { msg = null; msgNext = performance.now() + 800; } }, 400);
+});
+$('every').addEventListener('change', e => { S.every = +e.target.value; save(); msgNext = Math.min(msgNext, performance.now() + S.every * 1000); });
+$('mirror').addEventListener('change', e => { S.mirror = e.target.checked; save(); refreshGlyphs(); });
+$('depth').addEventListener('change', e => { S.depth = e.target.checked; save(); });
+$('clock').addEventListener('change', e => { S.clock = e.target.checked; maskKey = ''; save(); });
+$('saver').addEventListener('change', e => { S.saver = e.target.checked; save(); });
+
+// keep the screen on
+let wl = null;
+const wakeNote = t => { $('wakeNote').textContent = t; };
+async function requestWake() {
+  if (!S.wake || wl) return;
+  if (!('wakeLock' in navigator)) { wakeNote('This browser can’t keep the screen on. Set Auto-Lock to Never in iPhone Settings instead.'); return; }
+  try { wl = await navigator.wakeLock.request('screen'); wl.addEventListener('release', () => { wl = null; }); wakeNote('The screen will stay on while this is open.'); }
+  catch (e) { wakeNote('Blocked on this page. It works when the page is on your own site and added to the Home Screen.'); }
+}
+$('wake').addEventListener('change', e => {
+  S.wake = e.target.checked; save();
+  if (S.wake) requestWake(); else { if (wl) wl.release(); wl = null; wakeNote(''); }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { last = performance.now(); requestWake(); } });
+
+function togglePause() {
+  paused = !paused;
+  $('pause').textContent = paused ? 'Resume' : 'Pause';
+  badge.classList.toggle('off', !paused);
+}
+$('pause').addEventListener('click', togglePause);
+$('reset').addEventListener('click', async () => {
+  S = {...DEF}; save(); syncUI(); maskKey = '';
+  if (wl) { wl.release(); wl = null; } wakeNote('');
+  await glyphsChanged(); resize(false);
+});
+const fsOK = document.fullscreenEnabled || document.webkitFullscreenEnabled;
+$('full').hidden = !fsOK;
+$('full').addEventListener('click', async () => {
+  const el = document.documentElement;
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) await (document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen());
+    else if (el.requestFullscreen) await el.requestFullscreen(); else el.webkitRequestFullscreen();
+  } catch (e) { $('full').textContent = 'Not allowed here'; }
+});
+$('close').addEventListener('click', () => sheet.classList.remove('open'));
+
+// gestures: tap = settings, double-tap = pause, drag = part the rain
+let pd = null, lastTap = 0, tapTimer = 0;
+cv.addEventListener('pointerdown', e => {
+  pd = {x: e.clientX, y: e.clientY, moved: false};
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+});
+cv.addEventListener('pointermove', e => {
+  if (!pd) return;
+  if (!pd.moved && Math.hypot(e.clientX - pd.x, e.clientY - pd.y) > 10) pd.moved = true;
+  if (pd.moved) finger = {x: e.clientX, y: e.clientY};
+});
+const endPtr = e => {
+  if (pd && !pd.moved && e.type === 'pointerup') tap(e.clientX, e.clientY);
+  pd = null; finger = null;
+};
+cv.addEventListener('pointerup', endPtr);
+cv.addEventListener('pointercancel', endPtr);
+function tap(x, y) {
+  const now = performance.now();
+  ripples.push({x, y, t0: now});
+  requestWake();
+  hint.classList.add('off');
+  if (now - lastTap < 300) { clearTimeout(tapTimer); lastTap = 0; togglePause(); return; }
+  lastTap = now;
+  tapTimer = setTimeout(() => sheet.classList.toggle('open'), 300);
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') sheet.classList.remove('open');
+  if (e.key === ' ' && e.target === document.body) { e.preventDefault(); togglePause(); }
+});
+
+let rt;
+window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => {
+  const nd = Math.min(window.devicePixelRatio || 1, 2);
+  if (nd !== dpr) { dpr = nd; rebuildAtlases(); }
+  resize(true);
+}, 120); });
+
+(async () => {
+  syncUI();
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  await loadFont(S.custom + S.msg);
+  buildChars(); rebuildAtlases(); resize(false);
+  hint.textContent = 'Tap for settings · double-tap to pause';
+  setTimeout(() => hint.classList.add('off'), 4000);
+  requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
+})();
+}
+</script>
+</body>
+</html>
