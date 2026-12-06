@@ -28,6 +28,8 @@
 :root{color-scheme:dark;--g:#3dff6e;--ink:#d8ffe0;--dim:rgba(216,255,224,.65);--line:rgba(61,255,110,.4)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
+/* iOS home-screen bug: the document comes up short by the status-bar height, leaving a black strip */
+html{min-height:calc(100% + env(safe-area-inset-top))}
 body{color:var(--ink);font:16px/1.4 "M PLUS 1 Code",ui-monospace,Menlo,monospace;-webkit-user-select:none;user-select:none}
 canvas{position:fixed;top:calc(-1 * env(safe-area-inset-top));left:calc(-1 * env(safe-area-inset-left));display:block;touch-action:none}
 #probe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
@@ -106,6 +108,8 @@ select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px sol
       <label class="tog"><span>Keep screen on</span><input type="checkbox" id="wake"></label>
       <p class="note" id="wakeNote"></p>
       <label class="tog"><span>Battery saver</span><input type="checkbox" id="saver"></label>
+      <label class="tog"><span>Show screen edges</span><input type="checkbox" id="edges"></label>
+      <p class="note" id="info"></p>
       <p class="note">Battery saver runs at 30 fps with one layer. When iPhone Low Power Mode is on, the phone also slows the animation down itself.</p>
     </div>
   </div>
@@ -399,6 +403,19 @@ function draw(now) {
     }
   }
   ctx.globalAlpha = 1;
+  if (showEdges) {
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#ff2a2a'; ctx.strokeRect(2, 2, W - 4, H - 4);                     // red: the rain canvas
+    ctx.strokeStyle = '#2ad4ff'; ctx.strokeRect(offX + 6, offY + 6, innerWidth - 12, innerHeight - 12); // blue: what iOS calls the window
+  }
+}
+
+let showEdges = false;
+const VERSION = 'v4';
+function info() {
+  const ps = getComputedStyle($('probe')), px = k => Math.round(parseFloat(ps[k]) || 0);
+  const mode = matchMedia('(display-mode: standalone)').matches ? 'standalone' : matchMedia('(display-mode: fullscreen)').matches ? 'fullscreen' : 'browser';
+  $('info').textContent = `${VERSION} · ${mode} · navigator.standalone=${navigator.standalone} · window ${innerWidth}×${innerHeight} · screen ${screen.width}×${screen.height} · safe areas top ${px('paddingTop')} bottom ${px('paddingBottom')} · rain ${Math.round(W)}×${Math.round(H)}`;
 }
 
 let last = performance.now(), lastDraw = 0, paused = false, running = false;
@@ -442,6 +459,7 @@ $('mirror').addEventListener('change', e => { S.mirror = e.target.checked; save(
 $('depth').addEventListener('change', e => { S.depth = e.target.checked; save(); });
 $('clock').addEventListener('change', e => { S.clock = e.target.checked; maskKey = ''; save(); });
 $('saver').addEventListener('change', e => { S.saver = e.target.checked; save(); });
+$('edges').addEventListener('change', e => { showEdges = e.target.checked; });
 
 // keep the screen on
 let wl = null;
@@ -491,7 +509,7 @@ cv.addEventListener('pointermove', e => {
   if (!pd.moved && Math.hypot(e.clientX - pd.x, e.clientY - pd.y) > 10) pd.moved = true;
   if (pd.moved) finger = {x: e.clientX + offX, y: e.clientY + offY};
 });
-const openSheet = () => { sheet.classList.add('open'); hint.classList.add('off'); };
+const openSheet = () => { info(); sheet.classList.add('open'); hint.classList.add('off'); };
 const closeSheet = () => sheet.classList.remove('open');
 const endPtr = e => {
   if (pd && e.type === 'pointerup') {
