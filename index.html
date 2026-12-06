@@ -108,7 +108,7 @@ select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px sol
       <div class="field two"><span class="note" id="score" style="align-self:center;margin:0"></span>
         <select id="anomEvery" aria-label="How often anomalies appear">
           <option value="often">Often</option><option value="normal">Normal</option><option value="rare">Rare</option></select></div>
-      <p class="note">Tap anything that breaks the pattern: a character in the wrong colour, a column rising, a column frozen mid-fall, or a column of one repeated character.</p>
+      <p class="note">Tap anything that breaks the pattern. Eight kinds, never the same twice in a row: odd colours, a flickering character, columns that rise, crawl, sprint or freeze, a column of one repeated character, and a déjà vu column that copies its neighbour.</p>
       <h2>Screen</h2>
       <label class="tog"><span>Clock in the rain</span><input type="checkbox" id="clock"></label>
       <label class="tog"><span>Keep screen on</span><input type="checkbox" id="wake"></label>
@@ -301,81 +301,120 @@ function update(dt) {
 }
 
 /* ---------- anomaly hunt: one thing breaks the pattern; tap it ---------- */
-let anom = null, anomNext = 8, simT = 0;
+let anom = null, anomNext = 8, simT = 0, lastType = '';
 let score = {found: 0, seen: 0};
 try { Object.assign(score, JSON.parse(localStorage.getItem('rainScore') || '{}')); } catch (e) {}
 const saveScore = () => { try { localStorage.setItem('rainScore', JSON.stringify(score)); } catch (e) {} };
-const anomColor = () => S.color === 2 ? '#3dff6e' : '#ff3b4a';
-const ANOM_TYPES = ['color', 'up', 'frozen', 'repeat'];
+const between = (a, b) => a + Math.random() * (b - a);
+const ANOMS = {                       // type: [weight, name shown when found]
+  color: [1, 'wrong colour'], blink: [1, 'flickering character'], rising: [1, 'rising column'],
+  slow: [1, 'slow-motion column'], sprint: [0.6, 'sprinting column'], frozen: [1, 'frozen column'],
+  repeat: [1, 'glitch column'], twin: [1, 'déjà vu column']
+};
+const ODD = ['#ff3b4a', '#ffd23d', '#ff5bd8', '#ffffff', '#38e8ff', '#3dff6e', '#b46bff', '#ff8a2a'];
+function pickType() {                 // weighted, never the same type twice in a row
+  const opts = Object.keys(ANOMS).filter(t => t !== lastType);
+  let r = Math.random() * opts.reduce((a, t) => a + ANOMS[t][0], 0);
+  for (const t of opts) { r -= ANOMS[t][0]; if (r <= 0) return t; }
+  return opts[0];
+}
+function inClock(x0, x1, y0, y1) {
+  return S.clock && box && x1 > box.x0 && x0 < box.x1 && y1 > box.y0 && y0 < box.y1;
+}
 function spawnAnom() {
-  const L = LAY[2], {cols, rows, b, g, head, last} = L;
+  const L = LAY[2], {cols, rows, b, g, head, last, cell} = L;
   if (cols < 4 || rows < 8) return false;
-  const type = ANOM_TYPES[rand(ANOM_TYPES.length)], a = {type, t: 0, found: 0};
-  if (type === 'color') {
+  const type = pickType(), a = {type, t: 0, found: 0};
+  const freeCol = i => !inClock(i * cell, (i + 1) * cell, 0, H);
+  const tryCol = (ok, from = 0) => { for (let k = 0; k < 80; k++) { const i = from + rand(cols - from); if (ok(i)) return i; } };
+  if (type === 'color' || type === 'blink') {
     for (let k = 0; k < 300 && a.row === undefined; k++) {
-      const i = 1 + rand(cols - 2), r = Math.floor(rows * (0.12 + Math.random() * 0.7));
-      if (b[r * cols + i] > 0.5) { a.col = i; a.row = r; }
+      const i = rand(cols), r = Math.floor(rows * between(0.03, 0.95));
+      if (b[r * cols + i] > 0.5 && !inClock(i * cell, (i + 1) * cell, r * cell, (r + 3) * cell)) { a.col = i; a.row = r; }
     }
     if (a.row === undefined) return false;          // nothing lit yet; try again next frame
-    a.slot = g[a.row * cols + a.col] % N; a.dur = 9;
+    a.n = type === 'color' ? 1 + rand(3) : 1;
+    a.n = Math.min(a.n, rows - a.row);
+    a.slots = Array.from({length: a.n}, (_, k) => g[(a.row + k) * cols + a.col] % N);
+    const theme = COLORS[S.color].c, odd = ODD.filter(c => c !== theme);
+    a.color = odd[rand(odd.length)];
+    a.hz = between(2.5, 7);
+    a.dur = between(6, 12);
   } else if (type === 'frozen') {
-    for (let k = 0; k < 60 && a.col === undefined; k++) {
-      const i = 1 + rand(cols - 2);
-      if (head[i] > rows * 0.3 && head[i] < rows * 0.85) a.col = i;
-    }
+    a.col = tryCol(i => freeCol(i) && head[i] > rows * 0.1 && head[i] < rows * 0.95);
     if (a.col === undefined) return false;
     a.b = Array.from({length: rows}, (_, r) => b[r * cols + a.col]);
     a.g = Array.from({length: rows}, (_, r) => g[r * cols + a.col]);
-    a.head = head[a.col]; a.last = last[a.col]; a.dur = 10;
-  } else if (type === 'up') {
-    a.col = 1 + rand(cols - 2); a.y = rows + 1; a.len = 12;
-    a.v = 0.9 * (2.5 + S.speed * 2.2); a.slots = Array.from({length: a.len}, randSlot); a.dur = 60;
-  } else {
-    a.col = 1 + rand(cols - 2); a.slot = randSlot(); a.dur = 11;
+    a.head = head[a.col]; a.last = last[a.col]; a.dur = between(6, 13);
+  } else if (type === 'rising' || type === 'slow' || type === 'sprint') {
+    a.col = tryCol(freeCol);
+    if (a.col === undefined) return false;
+    const base = 2.5 + S.speed * 2.2;
+    if (type === 'rising') { a.dir = -1; a.v = base * between(0.5, 1.4); a.len = 6 + rand(13); a.y = rows + 1; }
+    if (type === 'slow')   { a.dir = 1;  a.v = base * between(0.12, 0.3); a.len = 5 + rand(8); a.y = -1; }
+    if (type === 'sprint') { a.dir = 1;  a.v = base * between(2.4, 3.4); a.len = 18 + rand(14); a.y = -1; }
+    a.slots = Array.from({length: a.len}, randSlot);
+    a.dur = type === 'slow' ? between(10, 18) : 30;
+  } else if (type === 'repeat') {
+    a.col = tryCol(freeCol);
+    if (a.col === undefined) return false;
+    a.slot = randSlot(); a.dur = between(7, 13);
+  } else {                                          // twin: copies the stream to its left
+    a.col = tryCol(i => freeCol(i) && head[i - 1] > rows * 0.2 && head[i - 1] < rows * 1.2, 1);
+    if (a.col === undefined) return false;
+    a.dur = between(7, 13);
   }
-  anom = a; score.seen++; saveScore();
+  anom = a; lastType = type; score.seen++; saveScore();
   return true;
 }
+const isDrop = a => a.type === 'rising' || a.type === 'slow' || a.type === 'sprint';
 function endAnom() {
-  if (anom && anom.type === 'up') newCol(LAY[2], anom.col, false);
+  if (anom && (isDrop(anom) || anom.type === 'twin')) newCol(LAY[2], anom.col, false);
   anom = null;
   const every = {often: 12, normal: 30, rare: 60}[S.anomEvery] || 30;
-  anomNext = simT + every * (0.6 + Math.random() * 0.8);
+  anomNext = simT + every * between(0.6, 1.4);
 }
 function anomUpdate(dt) {
   simT += dt;
   if (!S.anom) { if (anom) endAnom(); return; }
   if (!anom) { if (simT >= anomNext) spawnAnom(); return; }
   anom.t += dt;
-  const L = LAY[2], {cols, rows, b, g, head, last} = L, c = anom.col;
+  const L = LAY[2], {cols, rows, b, g, head, last} = L, c = anom.col, ty = anom.type;
   if (c >= cols) { anom = null; return; }
-  if (anom.type === 'color') {
-    const j = anom.row * cols + c; b[j] = Math.max(b[j], 0.7); g[j] = anom.slot;
-  } else if (anom.type === 'frozen') {
+  if (ty === 'color' || ty === 'blink') {
+    for (let k = 0; k < anom.n; k++) { const j = (anom.row + k) * cols + c; b[j] = Math.max(b[j], 0.75); g[j] = anom.slots[k]; }
+  } else if (ty === 'frozen') {
     for (let r = 0; r < rows; r++) { b[r * cols + c] = anom.b[r] || 0; g[r * cols + c] = anom.g[r] || 0; }
     head[c] = anom.head; last[c] = anom.last;
-  } else if (anom.type === 'up') {
-    anom.y -= anom.v * dt;
+  } else if (isDrop(anom)) {
+    anom.y += anom.dir * anom.v * dt;
     for (let r = 0; r < rows; r++) b[r * cols + c] = 0;
     head[c] = -1e4; last[c] = -1e4;                 // keep the normal stream out of this column
     if (Math.random() < dt * 6) anom.slots[rand(anom.len)] = randSlot();
-    if (anom.y + anom.len < 0 && !anom.found) { endAnom(); return; }
-  } else {
+    const gone = anom.dir < 0 ? anom.y + anom.len < 0 : anom.y - anom.len > rows;
+    if (gone && !anom.found) { endAnom(); return; }
+  } else if (ty === 'repeat') {
     for (let r = 0; r < rows; r++) if (b[r * cols + c] > 0) g[r * cols + c] = anom.slot;
+  } else {                                          // twin
+    for (let r = 0; r < rows; r++) { b[r * cols + c] = b[r * cols + c - 1]; g[r * cols + c] = g[r * cols + c - 1]; }
+    head[c] = head[c - 1]; last[c] = last[c - 1];
   }
   if (anom.found ? anom.t - anom.found > 1.2 : anom.t > anom.dur) endAnom();
 }
 function anomBox() {           // the area a tap must hit, in canvas pixels
   const L = LAY[2], {cols, rows, b, cell} = L, c = anom.col;
-  let r0, r1;
-  if (anom.type === 'color') { r0 = anom.row; r1 = anom.row; }
-  else if (anom.type === 'up') { r0 = Math.floor(anom.y); r1 = Math.floor(anom.y) + anom.len - 1; }
-  else {
+  let r0, r1, c0 = c;
+  if (anom.type === 'color' || anom.type === 'blink') { r0 = anom.row; r1 = anom.row + anom.n - 1; }
+  else if (isDrop(anom)) {
+    const y = Math.floor(anom.y);
+    if (anom.dir < 0) { r0 = y; r1 = y + anom.len - 1; } else { r0 = y - anom.len + 1; r1 = y; }
+  } else {
+    if (anom.type === 'twin') c0 = c - 1;          // either copy counts
     r0 = rows; r1 = -1;
     for (let r = 0; r < rows; r++) if (b[r * cols + c] > 0.08) { r0 = Math.min(r0, r); r1 = Math.max(r1, r); }
     if (r1 < 0) return null;
   }
-  return {x0: c * cell, x1: (c + 1) * cell, y0: r0 * cell, y1: (r1 + 1) * cell};
+  return {x0: c0 * cell, x1: (c + 1) * cell, y0: r0 * cell, y1: (r1 + 1) * cell};
 }
 function hitAnom(x, y) {
   if (!anom || anom.found) return false;
@@ -383,7 +422,7 @@ function hitAnom(x, y) {
   const pad = Math.max(LAY[2].cell * 1.2, 22);    // finger-sized tolerance
   if (x < bx.x0 - pad || x > bx.x1 + pad || y < bx.y0 - pad || y > bx.y1 + pad) return false;
   anom.found = anom.t; anom.box = bx;
-  score.found++; saveScore(); showScore(true);
+  score.found++; saveScore(); showScore(ANOMS[anom.type][1]);
   return true;
 }
 const tc = document.createElement('canvas'), tctx = tc.getContext('2d');
@@ -394,24 +433,32 @@ function tinted(A, slot, color) {
   tctx.globalCompositeOperation = 'source-in'; tctx.fillStyle = color; tctx.fillRect(0, 0, A.px, A.px);
   return tc;
 }
-function drawAnomTrail() {     // rising column trail, drawn before the tint so it takes the rain colour
-  if (!anom || anom.type !== 'up') return;
+function drawAnomTrail() {     // moving-column trail, drawn before the tint so it takes the rain colour
+  if (!anom || !isDrop(anom)) return;
   const {cell, A, rows} = LAY[2], y0 = Math.floor(anom.y);
   for (let k = 1; k < anom.len; k++) {
-    const r = y0 + k; if (r < 0 || r >= rows) continue;
+    const r = y0 - anom.dir * k; if (r < 0 || r >= rows) continue;
     blit(octx, A, anom.slots[k], (anom.col + .5) * cell, (r + .5) * cell, Math.pow(1 - k / anom.len, 1.5));
   }
 }
 function drawAnom() {
   if (!anom) return;
-  const {cell, A, rows} = LAY[2], cx = (anom.col + .5) * cell;
-  if (anom.type === 'color') {
-    const cy = (anom.row + .5) * cell, sz = A.px / dpr, col = anomColor();
-    ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(cx - cell / 2, cy - cell / 2, cell, cell);
-    ctx.shadowColor = col; ctx.shadowBlur = cell * 0.6;
-    ctx.drawImage(tinted(A, anom.slot, col), cx - sz / 2, cy - sz / 2, sz, sz);
-    ctx.shadowBlur = 0;
-  } else if (anom.type === 'up') {
+  const {cell, A, rows} = LAY[2], cx = (anom.col + .5) * cell, ty = anom.type;
+  if (ty === 'color') {
+    const sz = A.px / dpr;
+    for (let k = 0; k < anom.n; k++) {
+      const cy = (anom.row + k + .5) * cell;
+      ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(cx - cell / 2, cy - cell / 2, cell, cell);
+      ctx.shadowColor = anom.color; ctx.shadowBlur = cell * 0.6;
+      ctx.drawImage(tinted(A, anom.slots[k], anom.color), cx - sz / 2, cy - sz / 2, sz, sz);
+      ctx.shadowBlur = 0;
+    }
+  } else if (ty === 'blink') {
+    if (!anom.found && Math.sin(anom.t * anom.hz * Math.PI * 2) < 0) {
+      const cy = (anom.row + .5) * cell;
+      ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(cx - cell / 2, cy - cell / 2, cell, cell);
+    }
+  } else if (isDrop(anom)) {
     const r = Math.floor(anom.y);
     if (r >= 0 && r < rows) blit(ctx, A, leadSlot(anom.slots[0]), cx, (r + .5) * cell, 1);
   }
@@ -427,10 +474,10 @@ function drawAnom() {
   }
 }
 let toastT;
-function showScore(flash) {
+function showScore(name) {
   $('score').textContent = score.seen ? `Found ${score.found} of ${score.seen}` : 'None yet';
-  if (!flash) return;
-  hint.textContent = `Anomaly found · ${score.found} of ${score.seen}`;
+  if (!name) return;
+  hint.textContent = `Found: ${name} · ${score.found} of ${score.seen}`;
   hint.classList.remove('off'); clearTimeout(toastT);
   toastT = setTimeout(() => hint.classList.add('off'), 2200);
 }
@@ -548,7 +595,7 @@ function draw(now) {
 }
 
 let showEdges = false;
-const VERSION = 'v7';
+const VERSION = 'v8';
 function info() {
   const ps = getComputedStyle($('probe')), px = k => Math.round(parseFloat(ps[k]) || 0);
   const mode = matchMedia('(display-mode: standalone)').matches ? 'standalone' : matchMedia('(display-mode: fullscreen)').matches ? 'fullscreen' : 'browser';
