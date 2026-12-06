@@ -103,6 +103,12 @@ select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px sol
           <option value="10">10 s</option><option value="20">20 s</option>
           <option value="40">40 s</option><option value="60">60 s</option></select>
       </div>
+      <h2>Anomaly hunt</h2>
+      <label class="tog"><span>Hide anomalies to find</span><input type="checkbox" id="anom"></label>
+      <div class="field two"><span class="note" id="score" style="align-self:center;margin:0"></span>
+        <select id="anomEvery" aria-label="How often anomalies appear">
+          <option value="often">Often</option><option value="normal">Normal</option><option value="rare">Rare</option></select></div>
+      <p class="note">Tap anything that breaks the pattern: a character in the wrong colour, a column rising, a column frozen mid-fall, or a column of one repeated character.</p>
       <h2>Screen</h2>
       <label class="tog"><span>Clock in the rain</span><input type="checkbox" id="clock"></label>
       <label class="tog"><span>Keep screen on</span><input type="checkbox" id="wake"></label>
@@ -134,7 +140,7 @@ KANA += '0123456789Z:=*+-<>¦|';
 const SETS = {kana: KANA, bin: '01', latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'};
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEF = {speed: reduce ? 3 : 5, size: 18, trail: 5, color: 0, set: 'kana', custom: '', mirror: true, depth: true,
-             msg: '', every: 20, clock: false, wake: false, saver: false};
+             msg: '', every: 20, clock: false, wake: false, saver: false, anom: true, anomEvery: 'normal'};
 let S = {...DEF};
 try { Object.assign(S, JSON.parse(localStorage.getItem('rain2') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('rain2', JSON.stringify(S)); } catch (e) {} };
@@ -230,6 +236,7 @@ function resize(keep) {
   cv.width = off.width = Math.round(W * dpr); cv.height = off.height = Math.round(H * dpr);
   for (const L of LAY) sizeLayer(L, keep);
   maskKey = '';
+  if (typeof anom !== 'undefined' && anom) { anom = null; anomNext = simT + 5; }
 }
 const layers = () => (S.depth && !S.saver) ? LAY : [LAY[2]];
 
@@ -290,6 +297,142 @@ function update(dt) {
     const useMask = L.front && S.clock && mask;
     for (let k = 0; k < m; k++) { const j = rand(b.length); if (b[j] > 0.04 || (useMask && mask[j])) g[j] = randSlot(); }
   }
+  anomUpdate(dt);
+}
+
+/* ---------- anomaly hunt: one thing breaks the pattern; tap it ---------- */
+let anom = null, anomNext = 8, simT = 0;
+let score = {found: 0, seen: 0};
+try { Object.assign(score, JSON.parse(localStorage.getItem('rainScore') || '{}')); } catch (e) {}
+const saveScore = () => { try { localStorage.setItem('rainScore', JSON.stringify(score)); } catch (e) {} };
+const anomColor = () => S.color === 2 ? '#3dff6e' : '#ff3b4a';
+const ANOM_TYPES = ['color', 'up', 'frozen', 'repeat'];
+function spawnAnom() {
+  const L = LAY[2], {cols, rows, b, g, head, last} = L;
+  if (cols < 4 || rows < 8) return false;
+  const type = ANOM_TYPES[rand(ANOM_TYPES.length)], a = {type, t: 0, found: 0};
+  if (type === 'color') {
+    for (let k = 0; k < 300 && a.row === undefined; k++) {
+      const i = 1 + rand(cols - 2), r = Math.floor(rows * (0.12 + Math.random() * 0.7));
+      if (b[r * cols + i] > 0.5) { a.col = i; a.row = r; }
+    }
+    if (a.row === undefined) return false;          // nothing lit yet; try again next frame
+    a.slot = g[a.row * cols + a.col] % N; a.dur = 9;
+  } else if (type === 'frozen') {
+    for (let k = 0; k < 60 && a.col === undefined; k++) {
+      const i = 1 + rand(cols - 2);
+      if (head[i] > rows * 0.3 && head[i] < rows * 0.85) a.col = i;
+    }
+    if (a.col === undefined) return false;
+    a.b = Array.from({length: rows}, (_, r) => b[r * cols + a.col]);
+    a.g = Array.from({length: rows}, (_, r) => g[r * cols + a.col]);
+    a.head = head[a.col]; a.last = last[a.col]; a.dur = 10;
+  } else if (type === 'up') {
+    a.col = 1 + rand(cols - 2); a.y = rows + 1; a.len = 12;
+    a.v = 0.9 * (2.5 + S.speed * 2.2); a.slots = Array.from({length: a.len}, randSlot); a.dur = 60;
+  } else {
+    a.col = 1 + rand(cols - 2); a.slot = randSlot(); a.dur = 11;
+  }
+  anom = a; score.seen++; saveScore();
+  return true;
+}
+function endAnom() {
+  if (anom && anom.type === 'up') newCol(LAY[2], anom.col, false);
+  anom = null;
+  const every = {often: 12, normal: 30, rare: 60}[S.anomEvery] || 30;
+  anomNext = simT + every * (0.6 + Math.random() * 0.8);
+}
+function anomUpdate(dt) {
+  simT += dt;
+  if (!S.anom) { if (anom) endAnom(); return; }
+  if (!anom) { if (simT >= anomNext) spawnAnom(); return; }
+  anom.t += dt;
+  const L = LAY[2], {cols, rows, b, g, head, last} = L, c = anom.col;
+  if (c >= cols) { anom = null; return; }
+  if (anom.type === 'color') {
+    const j = anom.row * cols + c; b[j] = Math.max(b[j], 0.7); g[j] = anom.slot;
+  } else if (anom.type === 'frozen') {
+    for (let r = 0; r < rows; r++) { b[r * cols + c] = anom.b[r] || 0; g[r * cols + c] = anom.g[r] || 0; }
+    head[c] = anom.head; last[c] = anom.last;
+  } else if (anom.type === 'up') {
+    anom.y -= anom.v * dt;
+    for (let r = 0; r < rows; r++) b[r * cols + c] = 0;
+    head[c] = -1e4; last[c] = -1e4;                 // keep the normal stream out of this column
+    if (Math.random() < dt * 6) anom.slots[rand(anom.len)] = randSlot();
+    if (anom.y + anom.len < 0 && !anom.found) { endAnom(); return; }
+  } else {
+    for (let r = 0; r < rows; r++) if (b[r * cols + c] > 0) g[r * cols + c] = anom.slot;
+  }
+  if (anom.found ? anom.t - anom.found > 1.2 : anom.t > anom.dur) endAnom();
+}
+function anomBox() {           // the area a tap must hit, in canvas pixels
+  const L = LAY[2], {cols, rows, b, cell} = L, c = anom.col;
+  let r0, r1;
+  if (anom.type === 'color') { r0 = anom.row; r1 = anom.row; }
+  else if (anom.type === 'up') { r0 = Math.floor(anom.y); r1 = Math.floor(anom.y) + anom.len - 1; }
+  else {
+    r0 = rows; r1 = -1;
+    for (let r = 0; r < rows; r++) if (b[r * cols + c] > 0.08) { r0 = Math.min(r0, r); r1 = Math.max(r1, r); }
+    if (r1 < 0) return null;
+  }
+  return {x0: c * cell, x1: (c + 1) * cell, y0: r0 * cell, y1: (r1 + 1) * cell};
+}
+function hitAnom(x, y) {
+  if (!anom || anom.found) return false;
+  const bx = anomBox(); if (!bx) return false;
+  const pad = Math.max(LAY[2].cell * 1.2, 22);    // finger-sized tolerance
+  if (x < bx.x0 - pad || x > bx.x1 + pad || y < bx.y0 - pad || y > bx.y1 + pad) return false;
+  anom.found = anom.t; anom.box = bx;
+  score.found++; saveScore(); showScore(true);
+  return true;
+}
+const tc = document.createElement('canvas'), tctx = tc.getContext('2d');
+function tinted(A, slot, color) {
+  if (tc.width !== A.px) { tc.width = tc.height = A.px; }
+  tctx.globalCompositeOperation = 'source-over'; tctx.clearRect(0, 0, A.px, A.px);
+  tctx.drawImage(A.a, (slot % AC) * A.px, ((slot / AC) | 0) * A.px, A.px, A.px, 0, 0, A.px, A.px);
+  tctx.globalCompositeOperation = 'source-in'; tctx.fillStyle = color; tctx.fillRect(0, 0, A.px, A.px);
+  return tc;
+}
+function drawAnomTrail() {     // rising column trail, drawn before the tint so it takes the rain colour
+  if (!anom || anom.type !== 'up') return;
+  const {cell, A, rows} = LAY[2], y0 = Math.floor(anom.y);
+  for (let k = 1; k < anom.len; k++) {
+    const r = y0 + k; if (r < 0 || r >= rows) continue;
+    blit(octx, A, anom.slots[k], (anom.col + .5) * cell, (r + .5) * cell, Math.pow(1 - k / anom.len, 1.5));
+  }
+}
+function drawAnom() {
+  if (!anom) return;
+  const {cell, A, rows} = LAY[2], cx = (anom.col + .5) * cell;
+  if (anom.type === 'color') {
+    const cy = (anom.row + .5) * cell, sz = A.px / dpr, col = anomColor();
+    ctx.globalAlpha = 1; ctx.fillStyle = '#000'; ctx.fillRect(cx - cell / 2, cy - cell / 2, cell, cell);
+    ctx.shadowColor = col; ctx.shadowBlur = cell * 0.6;
+    ctx.drawImage(tinted(A, anom.slot, col), cx - sz / 2, cy - sz / 2, sz, sz);
+    ctx.shadowBlur = 0;
+  } else if (anom.type === 'up') {
+    const r = Math.floor(anom.y);
+    if (r >= 0 && r < rows) blit(ctx, A, leadSlot(anom.slots[0]), cx, (r + .5) * cell, 1);
+  }
+  if (anom.found && anom.box) {                  // corner brackets around what you found
+    const f = Math.max(0, 1 - (anom.t - anom.found) / 1.2), bx = anom.box, p = 6, l = Math.min(14, cell);
+    const x0 = bx.x0 - p, x1 = bx.x1 + p, y0 = bx.y0 - p, y1 = bx.y1 + p;
+    ctx.globalAlpha = f; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(x0, y0 + l); ctx.lineTo(x0, y0); ctx.lineTo(x0 + l, y0);
+    ctx.moveTo(x1 - l, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + l);
+    ctx.moveTo(x1, y1 - l); ctx.lineTo(x1, y1); ctx.lineTo(x1 - l, y1);
+    ctx.moveTo(x0 + l, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - l);
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+}
+let toastT;
+function showScore(flash) {
+  $('score').textContent = score.seen ? `Found ${score.found} of ${score.seen}` : 'None yet';
+  if (!flash) return;
+  hint.textContent = `Anomaly found · ${score.found} of ${score.seen}`;
+  hint.classList.remove('off'); clearTimeout(toastT);
+  toastT = setTimeout(() => hint.classList.add('off'), 2200);
 }
 
 /* ---------- touch: part the rain ---------- */
@@ -336,6 +479,7 @@ function draw(now) {
       blit(octx, A, g[j], cx, cy, a);
     }
   }
+  drawAnomTrail();
   // 2. tint everything in one pass
   octx.setTransform(1, 0, 0, 1, 0, 0);
   octx.globalAlpha = 1; octx.globalCompositeOperation = 'source-in';
@@ -370,6 +514,7 @@ function draw(now) {
       if (mask[j]) blit(ctx, A, leadSlot(g[j]), cx, cy, 0.7 * part(cx, cy));
     }
   }
+  drawAnom();
   // 6. hidden message, decoding left to right
   const text = S.msg.trim();
   if (!msg && text && now >= msgNext) {
@@ -403,7 +548,7 @@ function draw(now) {
 }
 
 let showEdges = false;
-const VERSION = 'v6';
+const VERSION = 'v7';
 function info() {
   const ps = getComputedStyle($('probe')), px = k => Math.round(parseFloat(ps[k]) || 0);
   const mode = matchMedia('(display-mode: standalone)').matches ? 'standalone' : matchMedia('(display-mode: fullscreen)').matches ? 'fullscreen' : 'browser';
@@ -425,7 +570,8 @@ const sw = $('sw');
 sw.innerHTML = COLORS.map((c, i) => `<button aria-label="${c.n}" data-i="${i}" style="background:${c.c === 'rainbow' ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : c.c};color:${c.c === 'rainbow' ? '#fff' : c.c}"></button>`).join('');
 function syncUI() {
   for (const k of ['speed', 'size', 'trail']) { $(k).value = S[k]; $(k + 'O').textContent = S[k]; }
-  for (const k of ['mirror', 'depth', 'clock', 'wake', 'saver']) $(k).checked = !!S[k];
+  for (const k of ['mirror', 'depth', 'clock', 'wake', 'saver', 'anom']) $(k).checked = !!S[k];
+  $('anomEvery').value = S.anomEvery; showScore(false);
   $('set').value = S.set; $('custom').value = S.custom; $('custom').hidden = S.set !== 'custom';
   $('msg').value = S.msg; $('every').value = String(S.every);
   sw.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.i === S.color));
@@ -452,6 +598,8 @@ $('depth').addEventListener('change', e => { S.depth = e.target.checked; save();
 $('clock').addEventListener('change', e => { S.clock = e.target.checked; maskKey = ''; save(); });
 $('saver').addEventListener('change', e => { S.saver = e.target.checked; save(); });
 $('edges').addEventListener('change', e => { showEdges = e.target.checked; });
+$('anom').addEventListener('change', e => { S.anom = e.target.checked; save(); if (S.anom) anomNext = simT + 5; });
+$('anomEvery').addEventListener('change', e => { S.anomEvery = e.target.value; save(); if (!anom) endAnom(); });
 
 // keep the screen on
 let wl = null;
@@ -518,6 +666,7 @@ function tap(x, y) {
   requestWake();
   hint.classList.add('off');
   if (sheet.classList.contains('open')) { closeSheet(); lastTap = 0; return; }   // tap the rain to dismiss
+  if (S.anom && hitAnom(x + offX, y + offY)) { lastTap = 0; return; }
   if (now - lastTap < 300) { lastTap = 0; togglePause(); return; }
   lastTap = now;
 }
