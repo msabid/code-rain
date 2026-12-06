@@ -221,7 +221,10 @@ function resize(keep) {
   const sw = standalone ? (land ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) : 0;
   const sh = standalone ? (land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : 0;
   W = Math.max(window.innerWidth + il + ir, sw);
-  H = Math.max(window.innerHeight + it + ib, sh, document.documentElement.clientHeight + it + ib);
+  // The canvas starts it px above the viewport, so it must reach screen height + it + ib to cover
+  // the bottom too. Add one more top inset for the iOS bug where the viewport comes up short by it.
+  H = Math.max(window.innerHeight, sh, document.documentElement.clientHeight,
+               window.visualViewport ? window.visualViewport.height : 0) + 2 * it + ib;
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
   offX = il; offY = it;
   cv.width = off.width = Math.round(W * dpr); cv.height = off.height = Math.round(H * dpr);
@@ -411,7 +414,7 @@ function draw(now) {
 }
 
 let showEdges = false;
-const VERSION = 'v4';
+const VERSION = 'v5';
 function info() {
   const ps = getComputedStyle($('probe')), px = k => Math.round(parseFloat(ps[k]) || 0);
   const mode = matchMedia('(display-mode: standalone)').matches ? 'standalone' : matchMedia('(display-mode: fullscreen)').matches ? 'fullscreen' : 'browser';
