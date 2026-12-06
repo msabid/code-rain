@@ -103,6 +103,8 @@ select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px sol
           <option value="10">10 s</option><option value="20">20 s</option>
           <option value="40">40 s</option><option value="60">60 s</option></select>
       </div>
+      <label class="tog"><span>Déjà vu glitches</span><input type="checkbox" id="deja"></label>
+      <p class="note">Every minute or two the rain jumps back and plays the same moment again — like the black cat.</p>
       <h2>Anomaly hunt</h2>
       <label class="tog"><span>Hide anomalies to find</span><input type="checkbox" id="anom"></label>
       <div class="field two">
@@ -145,12 +147,20 @@ KANA += '0123456789Z:=*+-<>¦|';
 const SETS = {kana: KANA, bin: '01', latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'};
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEF = {speed: reduce ? 3 : 5, size: 18, trail: 5, color: 0, set: 'kana', custom: '', mirror: true, depth: true,
-             msg: '', every: 20, clock: false, wake: false, saver: false, anom: true, anomEvery: 'normal', level: 'easy'};
+             msg: '', every: 20, clock: false, wake: false, saver: false, anom: true, anomEvery: 'normal', level: 'easy', deja: true};
 let S = {...DEF};
 try { Object.assign(S, JSON.parse(localStorage.getItem('rain2') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('rain2', JSON.stringify(S)); } catch (e) {} };
 const uniq = s => [...new Set([...s])];
-const rand = n => (Math.random() * n) | 0;
+// Seeded random numbers for the rain itself, so a stretch of rain can be replayed exactly (déjà vu).
+let seed = (Math.random() * 4294967296) >>> 0;
+function rnd() {
+  seed = (seed + 0x6D2B79F5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const rand = n => (rnd() * n) | 0;
 
 /* ---------- glyph atlas: each character drawn once, reused every frame ---------- */
 const AC = 32;                 // atlas columns
@@ -192,15 +202,15 @@ function blit(c, A, s, cx, cy, alpha) {
   c.globalAlpha = alpha;
   c.drawImage(A.a, (s % AC) * A.px, ((s / AC) | 0) * A.px, A.px, A.px, cx - sz / 2, cy - sz / 2, sz, sz);
 }
-const randSlot = () => { const i = rand(rainN); return S.mirror && S.set === 'kana' && Math.random() < 0.5 ? i + N : i; };
+const randSlot = () => { const i = rand(rainN); return S.mirror && S.set === 'kana' && rnd() < 0.5 ? i + N : i; };
 const leadSlot = s => (s % N) + 2 * N;
 
 /* ---------- layers: a brightness grid per depth ---------- */
 const LAY = [{k: .55, al: .32, vm: .5}, {k: .75, al: .58, vm: .75}, {k: 1, al: 1, vm: 1, front: true}];
 let W = 0, H = 0, dpr = 1, offX = 0, offY = 0;   // offX/Y: how far the canvas sits above/left of the viewport
 function newCol(L, i, first) {
-  L.head[i] = first ? -Math.random() * L.rows * 1.2 : -1 - Math.random() * L.rows * 0.5;
-  L.v[i] = (0.6 + Math.random() * 0.8) * L.vm;
+  L.head[i] = first ? -rnd() * L.rows * 1.2 : -1 - rnd() * L.rows * 0.5;
+  L.v[i] = (0.6 + rnd() * 0.8) * L.vm;
   L.last[i] = Math.floor(L.head[i]);
 }
 function sizeLayer(L, keep) {
@@ -242,6 +252,7 @@ function resize(keep) {
   for (const L of LAY) sizeLayer(L, keep);
   maskKey = '';
   if (typeof anom !== 'undefined' && anom) { anom = null; anomNext = simT + 5; }
+  if (typeof dv !== 'undefined' && dv.phase !== 'idle') { dv.phase = 'idle'; dv.snap = null; dv.next = simT + 30; }
 }
 const layers = () => (S.depth && !S.saver) ? LAY : [LAY[2]];
 
@@ -294,11 +305,11 @@ function update(dt) {
         const rr = ++last[i];
         if (rr >= 0 && rr < rows) { const j = rr * cols + i; b[j] = 1; g[j] = randSlot(); }
       }
-      if (r >= 0 && r < rows && Math.random() < dt * 14) g[r * cols + i] = randSlot();   // lead flicker
+      if (r >= 0 && r < rows && rnd() < dt * 14) g[r * cols + i] = randSlot();   // lead flicker
       if (head[i] - v[i] * base * trailS > rows + 1) newCol(L, i, false);
     }
     // characters inside the trails keep changing, like the film
-    let m = b.length * 0.18 * dt; m = (m | 0) + (Math.random() < m % 1 ? 1 : 0);
+    let m = b.length * 0.18 * dt; m = (m | 0) + (rnd() < m % 1 ? 1 : 0);
     const useMask = L.front && S.clock && mask;
     for (let k = 0; k < m; k++) { const j = rand(b.length); if (b[j] > 0.04 || (useMask && mask[j])) g[j] = randSlot(); }
   }
@@ -306,7 +317,7 @@ function update(dt) {
 }
 
 /* ---------- anomaly hunt: one thing breaks the pattern; tap it ---------- */
-let anom = null, anomNext = 8, simT = 0, lastType = '';
+let anom = null, anomNext = 4, simT = 0, lastType = '';
 let score = {found: 0, seen: 0};
 try { Object.assign(score, JSON.parse(localStorage.getItem('rainScore') || '{}')); } catch (e) {}
 const saveScore = () => { try { localStorage.setItem('rainScore', JSON.stringify(score)); } catch (e) {} };
@@ -314,7 +325,7 @@ const between = (a, b) => a + Math.random() * (b - a);
 const ANOMS = {                       // type: [weight, name shown when found]
   color: [1, 'wrong colour'], blink: [1, 'flickering character'], rising: [1, 'rising column'],
   slow: [1, 'slow-motion column'], sprint: [0.6, 'sprinting column'], frozen: [1, 'frozen column'],
-  repeat: [1, 'glitch column'], twin: [1, 'déjà vu column']
+  repeat: [1, 'glitch column']
 };
 const ODD = ['#ff3b4a', '#ffd23d', '#ff5bd8', '#ffffff', '#38e8ff', '#3dff6e', '#b46bff', '#ff8a2a'];
 const LEVELS = {     // which types, duration multiplier, help given
@@ -372,10 +383,6 @@ function spawnAnom() {
     a.col = tryCol(freeCol);
     if (a.col === undefined) return false;
     a.slot = randSlot(); a.dur = between(7, 13);
-  } else {                                          // twin: copies the stream to its left
-    a.col = tryCol(i => freeCol(i) && head[i - 1] > rows * 0.2 && head[i - 1] < rows * 1.2, 1);
-    if (a.col === undefined) return false;
-    a.dur = between(7, 13);
   }
   a.dur *= LV().dur;
   anom = a; lastType = type; score.seen++; saveScore();
@@ -388,15 +395,15 @@ function endAnom(why) {
     if (rv === 'show') { missed = {box: anomBox(), t: simT}; toast(`Missed: ${name}`); }
     else if (rv === 'say') toast('Missed one');
   }
-  if (anom && (isDrop(anom) || anom.type === 'twin')) newCol(LAY[2], anom.col, false);
+  if (anom && isDrop(anom)) newCol(LAY[2], anom.col, false);
   anom = null;
-  const every = {often: 12, normal: 30, rare: 60}[S.anomEvery] || 30;
+  const every = {often: 7, normal: 14, rare: 32}[S.anomEvery] || 14;
   anomNext = simT + every * between(0.6, 1.4);
 }
 function anomUpdate(dt) {
   simT += dt;
   if (!S.anom) { if (anom) endAnom(); return; }
-  if (!anom) { if (simT >= anomNext) spawnAnom(); return; }
+  if (!anom) { if (simT >= anomNext && dv.phase === 'idle') spawnAnom(); return; }
   anom.t += dt;
   const L = LAY[2], {cols, rows, b, g, head, last} = L, c = anom.col, ty = anom.type;
   if (c >= cols) { anom = null; return; }
@@ -414,9 +421,6 @@ function anomUpdate(dt) {
     if (gone && !anom.found) { endAnom('missed'); return; }
   } else if (ty === 'repeat') {
     for (let r = 0; r < rows; r++) if (b[r * cols + c] > 0) g[r * cols + c] = anom.slot;
-  } else {                                          // twin
-    for (let r = 0; r < rows; r++) { b[r * cols + c] = b[r * cols + c - 1]; g[r * cols + c] = g[r * cols + c - 1]; }
-    head[c] = head[c - 1]; last[c] = last[c - 1];
   }
   if (anom.found) { if (anom.t - anom.found > 1.2) endAnom(); }
   else if (anom.t > anom.dur) endAnom('missed');
@@ -429,7 +433,6 @@ function anomBox() {           // the area a tap must hit, in canvas pixels
     const y = Math.floor(anom.y);
     if (anom.dir < 0) { r0 = y; r1 = y + anom.len - 1; } else { r0 = y - anom.len + 1; r1 = y; }
   } else {
-    if (anom.type === 'twin') c0 = c - 1;          // either copy counts
     r0 = rows; r1 = -1;
     for (let r = 0; r < rows; r++) if (b[r * cols + c] > 0.08) { r0 = Math.min(r0, r); r1 = Math.max(r1, r); }
     if (r1 < 0) return null;
@@ -614,7 +617,7 @@ function draw(now) {
           ctx.globalAlpha = fa * 0.85; ctx.fillStyle = '#000';
           ctx.fillRect(cx - cell / 2, cy - cell / 2, cell, cell);
           const done = age > 200 + (k + li * 6) * 70;
-          blit(ctx, A, done ? cmap.get(ch) + 2 * N : 2 * N + rand(rainN), cx, cy, fa);
+          blit(ctx, A, done ? cmap.get(ch) + 2 * N : 2 * N + ((Math.random() * rainN) | 0), cx, cy, fa);
         });
       });
     }
@@ -628,7 +631,7 @@ function draw(now) {
 }
 
 let showEdges = false;
-const VERSION = 'v9';
+const VERSION = 'v10';
 function info() {
   const ps = getComputedStyle($('probe')), px = k => Math.round(parseFloat(ps[k]) || 0);
   const mode = matchMedia('(display-mode: standalone)').matches ? 'standalone' : matchMedia('(display-mode: fullscreen)').matches ? 'fullscreen' : 'browser';
@@ -636,12 +639,45 @@ function info() {
 }
 
 let last = performance.now(), lastDraw = 0, paused = false, running = false;
+/* ---------- déjà vu: every so often the rain jumps back and replays itself ---------- */
+const STEP = 1 / 60;          // fixed time steps make the replay exact
+let acc = 0;
+const dv = {phase: 'idle', next: 40 + Math.random() * 40, t: 0, len: 0, snap: null, glitch: 0};
+function dvSnap() {
+  return {seed, layers: LAY.map(L => L.b && {b: L.b.slice(), g: L.g.slice(), head: L.head.slice(), v: L.v.slice(), last: L.last.slice()})};
+}
+function dvRestore(sn) {
+  seed = sn.seed;
+  LAY.forEach((L, k) => { const o = sn.layers[k]; if (!o || o.b.length !== L.b.length) return;
+    L.b.set(o.b); L.g.set(o.g); L.head.set(o.head); L.v.set(o.v); L.last.set(o.last); });
+}
+function dvStep() {
+  if (!S.deja) { dv.phase = 'idle'; return; }
+  if (dv.phase === 'idle') {
+    if (simT >= dv.next && !anom && !msg) { dv.snap = dvSnap(); dv.phase = 'record'; dv.t = 0; dv.len = 1.3 + Math.random() * 0.9; }
+  } else if ((dv.t += STEP) >= dv.len) {
+    if (dv.phase === 'record') { dvRestore(dv.snap); dv.phase = 'replay'; dv.t = 0; dv.glitch = 0.14; }
+    else { dv.phase = 'idle'; dv.snap = null; dv.next = simT + 50 + Math.random() * 70; toast('déjà vu…'); }
+  }
+}
+function step() { dvStep(); update(STEP); }
+function glitchFx(dt) {        // a brief tear across the screen at the moment of the jump
+  if (dv.glitch <= 0) return;
+  dv.glitch -= dt;
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+  for (let k = 0; k < 5; k++) {
+    const h = (8 + Math.random() * 40) * dpr, y = Math.random() * (cv.height - h), dx = (Math.random() - 0.5) * 24 * dpr;
+    ctx.drawImage(cv, 0, y, cv.width, h, dx, y, cv.width, h);
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
 function frame(now) {
   requestAnimationFrame(frame);
   if (S.saver && now - lastDraw < 31) return;
   const dt = Math.min((now - last) / 1000, 0.1); last = now; lastDraw = now;
-  if (!paused) update(dt);
+  if (!paused) { acc = Math.min(acc + dt, 0.25); while (acc >= STEP) { step(); acc -= STEP; } }
   draw(now);
+  glitchFx(dt);
 }
 
 /* ---------- controls ---------- */
@@ -650,7 +686,7 @@ const sw = $('sw');
 sw.innerHTML = COLORS.map((c, i) => `<button aria-label="${c.n}" data-i="${i}" style="background:${c.c === 'rainbow' ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : c.c};color:${c.c === 'rainbow' ? '#fff' : c.c}"></button>`).join('');
 function syncUI() {
   for (const k of ['speed', 'size', 'trail']) { $(k).value = S[k]; $(k + 'O').textContent = S[k]; }
-  for (const k of ['mirror', 'depth', 'clock', 'wake', 'saver', 'anom']) $(k).checked = !!S[k];
+  for (const k of ['mirror', 'depth', 'clock', 'wake', 'saver', 'anom', 'deja']) $(k).checked = !!S[k];
   $('anomEvery').value = S.anomEvery; $('level').value = S.level; showScore(false);
   $('set').value = S.set; $('custom').value = S.custom; $('custom').hidden = S.set !== 'custom';
   $('msg').value = S.msg; $('every').value = String(S.every);
@@ -680,6 +716,7 @@ $('saver').addEventListener('change', e => { S.saver = e.target.checked; save();
 $('edges').addEventListener('change', e => { showEdges = e.target.checked; });
 $('anom').addEventListener('change', e => { S.anom = e.target.checked; save(); if (S.anom) anomNext = simT + 5; });
 $('anomEvery').addEventListener('change', e => { S.anomEvery = e.target.value; save(); if (!anom) endAnom(); });
+$('deja').addEventListener('change', e => { S.deja = e.target.checked; save(); });
 $('level').addEventListener('change', e => { S.level = e.target.value; save(); if (anom && !LV().types.includes(anom.type)) endAnom(); });
 
 // keep the screen on
