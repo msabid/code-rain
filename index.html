@@ -109,13 +109,14 @@ select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px sol
       <label class="tog"><span>Hide anomalies to find</span><input type="checkbox" id="anom"></label>
       <div class="field two">
         <select id="level" aria-label="Difficulty">
-          <option value="easy">Easy · 4 types, hints</option><option value="normal">Normal · 6 types</option>
+          <option value="easy">Easy · 4 types</option><option value="normal">Normal · 6 types</option>
           <option value="hard">Hard · all 8</option><option value="boss">Boss · all 8, fast, no help</option></select>
         <select id="anomEvery" aria-label="How often anomalies appear">
           <option value="often">Often</option><option value="normal">Normal</option><option value="rare">Rare</option></select></div>
       <p class="note" id="score"></p>
       <p class="note" id="types"></p>
-      <p class="note">Tap anything that breaks the pattern. Easy shows a faint hint if you're stuck and reveals what you missed.</p>
+      <label class="tog"><span>Hints when stuck</span><input type="checkbox" id="hints"></label>
+      <p class="note">Tap anything that breaks the pattern. Hints (Easy and Normal only) pulse faint brackets around one you haven't found after a few seconds.</p>
       <h2>Screen</h2>
       <label class="tog"><span>Clock in the rain</span><input type="checkbox" id="clock"></label>
       <label class="tog"><span>Keep screen on</span><input type="checkbox" id="wake"></label>
@@ -147,7 +148,7 @@ KANA += '0123456789Z:=*+-<>¦|';
 const SETS = {kana: KANA, bin: '01', latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'};
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEF = {speed: reduce ? 3 : 5, size: 18, trail: 5, color: 0, set: 'kana', custom: '', mirror: true, depth: true,
-             msg: '', every: 20, clock: false, wake: false, saver: false, anom: true, anomEvery: 'normal', level: 'easy', deja: true};
+             msg: '', every: 20, clock: false, wake: false, saver: false, anom: true, anomEvery: 'normal', level: 'easy', deja: true, hints: true};
 let S = {...DEF};
 try { Object.assign(S, JSON.parse(localStorage.getItem('rain2') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('rain2', JSON.stringify(S)); } catch (e) {} };
@@ -330,7 +331,7 @@ const ANOMS = {                       // type: [weight, name shown when found]
 const ODD = ['#ff3b4a', '#ffd23d', '#ff5bd8', '#ffffff', '#38e8ff', '#3dff6e', '#b46bff', '#ff8a2a'];
 const LEVELS = {     // which types, duration multiplier, help given
   easy:   {types: ['color', 'rising', 'slow', 'frozen'], dur: 1.5, hint: true,  reveal: 'show', colorN: [2, 3]},
-  normal: {types: ['color', 'blink', 'rising', 'slow', 'frozen', 'repeat'], dur: 1.2, hint: false, reveal: 'show', colorN: [1, 3]},
+  normal: {types: ['color', 'blink', 'rising', 'slow', 'frozen', 'repeat'], dur: 1.2, hint: true,  reveal: 'show', colorN: [1, 3]},
   hard:   {types: Object.keys(ANOMS), dur: 1,   hint: false, reveal: 'say',  colorN: [1, 3]},
   boss:   {types: Object.keys(ANOMS), dur: 0.6, hint: false, reveal: 'none', colorN: [1, 1]}
 };
@@ -486,7 +487,7 @@ function drawAnom() {
     if (r >= 0 && r < rows) blit(ctx, A, leadSlot(anom.slots[0]), cx, (r + .5) * cell, 1);
   }
   if (anom.found && anom.box) brackets(anom.box, Math.max(0, 1 - (anom.t - anom.found) / 1.2), '#ffffff');
-  else if (LV().hint && anom.t > Math.min(4, anom.dur * 0.4)) {        // easy: a faint pulse once you've had a go
+  else if (S.hints && LV().hint && anom.t > Math.min(4, anom.dur * 0.4)) {   // a faint pulse once you've had a go
     const bx = anomBox();
     if (bx) brackets(bx, 0.32 + 0.2 * Math.sin(anom.t * 5), '#ffffff');
   }
@@ -631,7 +632,7 @@ function draw(now) {
 }
 
 let showEdges = false;
-const VERSION = 'v11';
+const VERSION = 'v12';
 function info() {
   const ps = getComputedStyle($('probe')), px = k => Math.round(parseFloat(ps[k]) || 0);
   const mode = matchMedia('(display-mode: standalone)').matches ? 'standalone' : matchMedia('(display-mode: fullscreen)').matches ? 'fullscreen' : 'browser';
@@ -686,7 +687,7 @@ const sw = $('sw');
 sw.innerHTML = COLORS.map((c, i) => `<button aria-label="${c.n}" data-i="${i}" style="background:${c.c === 'rainbow' ? 'conic-gradient(red,yellow,lime,cyan,blue,magenta,red)' : c.c};color:${c.c === 'rainbow' ? '#fff' : c.c}"></button>`).join('');
 function syncUI() {
   for (const k of ['speed', 'size', 'trail']) { $(k).value = S[k]; $(k + 'O').textContent = S[k]; }
-  for (const k of ['mirror', 'depth', 'clock', 'wake', 'saver', 'anom', 'deja']) $(k).checked = !!S[k];
+  for (const k of ['mirror', 'depth', 'clock', 'wake', 'saver', 'anom', 'deja', 'hints']) $(k).checked = !!S[k];
   $('anomEvery').value = S.anomEvery; $('level').value = S.level; showScore(false);
   $('set').value = S.set; $('custom').value = S.custom; $('custom').hidden = S.set !== 'custom';
   $('msg').value = S.msg; $('every').value = String(S.every);
@@ -716,6 +717,7 @@ $('saver').addEventListener('change', e => { S.saver = e.target.checked; save();
 $('edges').addEventListener('change', e => { showEdges = e.target.checked; });
 $('anom').addEventListener('change', e => { S.anom = e.target.checked; save(); if (S.anom) anomNext = simT + 5; });
 $('anomEvery').addEventListener('change', e => { S.anomEvery = e.target.value; save(); if (!anom) endAnom(); });
+$('hints').addEventListener('change', e => { S.hints = e.target.checked; save(); });
 $('deja').addEventListener('change', e => { S.deja = e.target.checked; save(); });
 $('level').addEventListener('change', e => { S.level = e.target.value; save(); if (anom && !LV().types.includes(anom.type)) endAnom(); });
 
