@@ -29,15 +29,17 @@
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none}
 body{color:var(--ink);font:16px/1.4 "M PLUS 1 Code",ui-monospace,Menlo,monospace;-webkit-user-select:none;user-select:none}
-canvas{position:fixed;inset:0;width:100vw;height:100vh;height:100dvh;display:block;touch-action:none}
+canvas{position:fixed;top:calc(-1 * env(safe-area-inset-top));left:calc(-1 * env(safe-area-inset-left));display:block;touch-action:none}
+#probe{position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 .pill{position:fixed;left:50%;transform:translateX(-50%);padding:8px 14px;border:1px solid var(--line);border-radius:999px;background:rgba(0,0,0,.65);color:var(--g);font-size:14px;white-space:nowrap;transition:opacity .6s;pointer-events:none}
 #hint{bottom:calc(24px + env(safe-area-inset-bottom))}
 #badge{top:calc(14px + env(safe-area-inset-top))}
 .off{opacity:0}
 .sheet{position:fixed;left:0;right:0;bottom:0;max-width:600px;margin:0 auto;max-height:calc(100dvh - env(safe-area-inset-top) - 10px);overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:16px max(18px,env(safe-area-inset-left)) calc(18px + env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-right));background:rgba(3,12,5,.9);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-top:1px solid var(--line);border-radius:18px 18px 0 0;transform:translateY(105%);transition:transform .28s ease}
 .sheet.open{transform:none}
+.grab{width:44px;height:5px;border-radius:3px;background:rgba(216,255,224,.35);margin:-4px auto 6px}
 @media (prefers-reduced-motion:reduce){.sheet{transition:none}}
-.top{display:flex;justify-content:space-between;align-items:center;position:sticky;top:-16px;margin:-16px -4px 4px;padding:12px 4px 4px;background:inherit}
+.top{display:flex;justify-content:space-between;align-items:center;margin:0 -4px 4px;padding:0 4px}
 h1{margin:0;font-size:20px;font-weight:500;color:var(--g)}
 h2{margin:14px 0 2px;font-size:13px;font-weight:500;color:var(--dim)}
 .grid{display:grid;gap:0 28px}
@@ -67,10 +69,12 @@ select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px sol
 </head>
 <body>
 <canvas id="c" aria-label="Falling green code characters"></canvas>
+<div id="probe"></div>
 <div class="pill" id="hint">Loading…</div>
 <div class="pill off" id="badge">Paused · double-tap to resume</div>
 
 <div class="sheet" id="sheet" role="dialog" aria-label="Rain settings">
+  <div class="grab" aria-hidden="true"></div>
   <div class="top"><h1>Code Rain</h1><button class="x" id="close" aria-label="Close settings">×</button></div>
   <div class="grid">
     <div>
@@ -110,7 +114,7 @@ select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px sol
     <button class="btn" id="full" hidden>Full screen</button>
     <button class="btn" id="reset">Reset</button>
   </div>
-  <p class="tip">Tap: settings · Double-tap: pause · Drag: part the rain.<br>For a full-screen app: open this page in Safari, tap Share, then “Add to Home Screen”.</p>
+  <p class="tip">Swipe up: settings · Pull this panel down: close · Double-tap: pause · Drag: part the rain.<br>For a full-screen app: open this page in Safari, tap Share, then “Add to Home Screen”.</p>
 </div>
 
 <script>
@@ -178,7 +182,7 @@ const leadSlot = s => (s % N) + 2 * N;
 
 /* ---------- layers: a brightness grid per depth ---------- */
 const LAY = [{k: .55, al: .32, vm: .5}, {k: .75, al: .58, vm: .75}, {k: 1, al: 1, vm: 1, front: true}];
-let W = 0, H = 0, dpr = 1;
+let W = 0, H = 0, dpr = 1, offX = 0, offY = 0;   // offX/Y: how far the canvas sits above/left of the viewport
 function newCol(L, i, first) {
   L.head[i] = first ? -Math.random() * L.rows * 1.2 : -1 - Math.random() * L.rows * 0.5;
   L.v[i] = (0.6 + Math.random() * 0.8) * L.vm;
@@ -204,7 +208,18 @@ function rebuildAtlases() { for (const L of LAY) L.A = buildAtlas(S.size * L.k);
 function refreshGlyphs() { for (const L of LAY) if (L.g) for (let j = 0; j < L.g.length; j++) L.g[j] = randSlot(); }
 function resize(keep) {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  W = window.innerWidth; H = window.innerHeight;
+  // Home-screen mode on iOS can report a viewport smaller than the screen, so overfill:
+  // cover the safe-area insets on every side, and use the full screen size when installed.
+  const ps = getComputedStyle($('probe')), px = k => parseFloat(ps[k]) || 0;
+  const it = px('paddingTop'), ir = px('paddingRight'), ib = px('paddingBottom'), il = px('paddingLeft');
+  const standalone = navigator.standalone || matchMedia('(display-mode: standalone)').matches;
+  const land = window.innerWidth > window.innerHeight;
+  const sw = standalone ? (land ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height)) : 0;
+  const sh = standalone ? (land ? Math.min(screen.width, screen.height) : Math.max(screen.width, screen.height)) : 0;
+  W = Math.max(window.innerWidth + il + ir, sw);
+  H = Math.max(window.innerHeight + it + ib, sh, document.documentElement.clientHeight + it + ib);
+  cv.style.width = W + 'px'; cv.style.height = H + 'px';
+  offX = il; offY = it;
   cv.width = off.width = Math.round(W * dpr); cv.height = off.height = Math.round(H * dpr);
   for (const L of LAY) sizeLayer(L, keep);
   maskKey = '';
@@ -463,10 +478,10 @@ $('full').addEventListener('click', async () => {
     else if (el.requestFullscreen) await el.requestFullscreen(); else el.webkitRequestFullscreen();
   } catch (e) { $('full').textContent = 'Not allowed here'; }
 });
-$('close').addEventListener('click', () => sheet.classList.remove('open'));
+$('close').addEventListener('click', () => closeSheet());
 
 // gestures: tap = settings, double-tap = pause, drag = part the rain
-let pd = null, lastTap = 0, tapTimer = 0;
+let pd = null, lastTap = 0;
 cv.addEventListener('pointerdown', e => {
   pd = {x: e.clientX, y: e.clientY, moved: false};
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
@@ -474,23 +489,60 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   if (!pd) return;
   if (!pd.moved && Math.hypot(e.clientX - pd.x, e.clientY - pd.y) > 10) pd.moved = true;
-  if (pd.moved) finger = {x: e.clientX, y: e.clientY};
+  if (pd.moved) finger = {x: e.clientX + offX, y: e.clientY + offY};
 });
+const openSheet = () => { sheet.classList.add('open'); hint.classList.add('off'); };
+const closeSheet = () => sheet.classList.remove('open');
 const endPtr = e => {
-  if (pd && !pd.moved && e.type === 'pointerup') tap(e.clientX, e.clientY);
+  if (pd && e.type === 'pointerup') {
+    const dx = e.clientX - pd.x, dy = e.clientY - pd.y;
+    if (!pd.moved) tap(e.clientX, e.clientY);
+    else if (dy < -70 && Math.abs(dy) > 1.5 * Math.abs(dx)) openSheet();   // swipe up
+  }
   pd = null; finger = null;
 };
 cv.addEventListener('pointerup', endPtr);
 cv.addEventListener('pointercancel', endPtr);
 function tap(x, y) {
   const now = performance.now();
-  ripples.push({x, y, t0: now});
+  ripples.push({x: x + offX, y: y + offY, t0: now});
   requestWake();
   hint.classList.add('off');
-  if (now - lastTap < 300) { clearTimeout(tapTimer); lastTap = 0; togglePause(); return; }
+  if (sheet.classList.contains('open')) { closeSheet(); lastTap = 0; return; }   // tap the rain to dismiss
+  if (now - lastTap < 300) { lastTap = 0; togglePause(); return; }
   lastTap = now;
-  tapTimer = setTimeout(() => sheet.classList.toggle('open'), 300);
 }
+
+// hard pull-down on the panel closes it; normal drags still scroll
+let sd = null;
+sheet.addEventListener('touchstart', e => {
+  if (e.target.closest('input,select')) { sd = null; return; }
+  sd = {y: e.touches[0].clientY, t: performance.now(), atTop: sheet.scrollTop <= 0, dy: 0};
+}, {passive: true});
+sheet.addEventListener('touchmove', e => {
+  if (!sd) return;
+  const y = e.touches[0].clientY;
+  if (!sd.atTop) {
+    if (sheet.scrollTop <= 0 && y > sd.y) { sd.atTop = true; sd.y = y; sd.t = performance.now(); }
+    return;
+  }
+  const dy = y - sd.y;
+  if (dy <= 0) { sd.dy = 0; sheet.style.transform = ''; return; }
+  e.preventDefault();
+  sd.dy = dy;
+  sheet.style.transition = 'none';
+  sheet.style.transform = `translateY(${dy}px)`;
+}, {passive: false});
+const endPull = () => {
+  if (!sd) return;
+  const v = sd.dy / Math.max(1, performance.now() - sd.t);
+  sheet.style.transition = '';
+  if (sd.dy > 120 || (sd.dy > 40 && v > 0.7)) closeSheet();
+  sheet.style.transform = '';
+  sd = null;
+};
+sheet.addEventListener('touchend', endPull);
+sheet.addEventListener('touchcancel', endPull);
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') sheet.classList.remove('open');
   if (e.key === ' ' && e.target === document.body) { e.preventDefault(); togglePause(); }
@@ -508,7 +560,7 @@ window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() =
   dpr = Math.min(window.devicePixelRatio || 1, 2);
   await loadFont(S.custom + S.msg);
   buildChars(); rebuildAtlases(); resize(false);
-  hint.textContent = 'Tap for settings · double-tap to pause';
+  hint.textContent = 'Swipe up for settings';
   setTimeout(() => hint.classList.add('off'), 4000);
   requestAnimationFrame(t => { last = t; requestAnimationFrame(frame); });
 })();
