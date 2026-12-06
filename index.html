@@ -58,7 +58,7 @@ input[type=range]{width:100%;height:44px;accent-color:var(--g);background:transp
 .tog input:checked{background:#1f9a43}.tog input:checked::after{transform:translateX(20px)}
 select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#020a04;color:var(--ink);font:inherit;font-size:16px;-webkit-user-select:text;user-select:text}
 .field{display:grid;gap:6px;margin:8px 0}
-.two{display:grid;grid-template-columns:minmax(0,1fr) 5.5em;gap:8px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) 6.5em;gap:8px}
 .acts{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}
 .btn{flex:1 1 28%;min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--g);font:inherit;cursor:pointer;white-space:nowrap}
 .btn:focus-visible,.sw button:focus-visible,.tog input:focus-visible,select:focus-visible,input[type=text]:focus-visible,.x:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -105,10 +105,15 @@ select,input[type=text]{width:100%;min-height:44px;padding:0 12px;border:1px sol
       </div>
       <h2>Anomaly hunt</h2>
       <label class="tog"><span>Hide anomalies to find</span><input type="checkbox" id="anom"></label>
-      <div class="field two"><span class="note" id="score" style="align-self:center;margin:0"></span>
+      <div class="field two">
+        <select id="level" aria-label="Difficulty">
+          <option value="easy">Easy · 4 types, hints</option><option value="normal">Normal · 6 types</option>
+          <option value="hard">Hard · all 8</option><option value="boss">Boss · all 8, fast, no help</option></select>
         <select id="anomEvery" aria-label="How often anomalies appear">
           <option value="often">Often</option><option value="normal">Normal</option><option value="rare">Rare</option></select></div>
-      <p class="note">Tap anything that breaks the pattern. Eight kinds, never the same twice in a row: odd colours, a flickering character, columns that rise, crawl, sprint or freeze, a column of one repeated character, and a déjà vu column that copies its neighbour.</p>
+      <p class="note" id="score"></p>
+      <p class="note" id="types"></p>
+      <p class="note">Tap anything that breaks the pattern. Easy shows a faint hint if you're stuck and reveals what you missed.</p>
       <h2>Screen</h2>
       <label class="tog"><span>Clock in the rain</span><input type="checkbox" id="clock"></label>
       <label class="tog"><span>Keep screen on</span><input type="checkbox" id="wake"></label>
@@ -140,7 +145,7 @@ KANA += '0123456789Z:=*+-<>¦|';
 const SETS = {kana: KANA, bin: '01', latin: 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'};
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const DEF = {speed: reduce ? 3 : 5, size: 18, trail: 5, color: 0, set: 'kana', custom: '', mirror: true, depth: true,
-             msg: '', every: 20, clock: false, wake: false, saver: false, anom: true, anomEvery: 'normal'};
+             msg: '', every: 20, clock: false, wake: false, saver: false, anom: true, anomEvery: 'normal', level: 'easy'};
 let S = {...DEF};
 try { Object.assign(S, JSON.parse(localStorage.getItem('rain2') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('rain2', JSON.stringify(S)); } catch (e) {} };
@@ -312,8 +317,16 @@ const ANOMS = {                       // type: [weight, name shown when found]
   repeat: [1, 'glitch column'], twin: [1, 'déjà vu column']
 };
 const ODD = ['#ff3b4a', '#ffd23d', '#ff5bd8', '#ffffff', '#38e8ff', '#3dff6e', '#b46bff', '#ff8a2a'];
+const LEVELS = {     // which types, duration multiplier, help given
+  easy:   {types: ['color', 'rising', 'slow', 'frozen'], dur: 1.5, hint: true,  reveal: 'show', colorN: [2, 3]},
+  normal: {types: ['color', 'blink', 'rising', 'slow', 'frozen', 'repeat'], dur: 1.2, hint: false, reveal: 'show', colorN: [1, 3]},
+  hard:   {types: Object.keys(ANOMS), dur: 1,   hint: false, reveal: 'say',  colorN: [1, 3]},
+  boss:   {types: Object.keys(ANOMS), dur: 0.6, hint: false, reveal: 'none', colorN: [1, 1]}
+};
+const LV = () => LEVELS[S.level] || LEVELS.easy;
+let missed = null;
 function pickType() {                 // weighted, never the same type twice in a row
-  const opts = Object.keys(ANOMS).filter(t => t !== lastType);
+  const opts = LV().types.filter(t => t !== lastType);
   let r = Math.random() * opts.reduce((a, t) => a + ANOMS[t][0], 0);
   for (const t of opts) { r -= ANOMS[t][0]; if (r <= 0) return t; }
   return opts[0];
@@ -333,7 +346,7 @@ function spawnAnom() {
       if (b[r * cols + i] > 0.5 && !inClock(i * cell, (i + 1) * cell, r * cell, (r + 3) * cell)) { a.col = i; a.row = r; }
     }
     if (a.row === undefined) return false;          // nothing lit yet; try again next frame
-    a.n = type === 'color' ? 1 + rand(3) : 1;
+    const [n0, n1] = LV().colorN; a.n = type === 'color' ? n0 + rand(n1 - n0 + 1) : 1;
     a.n = Math.min(a.n, rows - a.row);
     a.slots = Array.from({length: a.n}, (_, k) => g[(a.row + k) * cols + a.col] % N);
     const theme = COLORS[S.color].c, odd = ODD.filter(c => c !== theme);
@@ -364,11 +377,17 @@ function spawnAnom() {
     if (a.col === undefined) return false;
     a.dur = between(7, 13);
   }
+  a.dur *= LV().dur;
   anom = a; lastType = type; score.seen++; saveScore();
   return true;
 }
 const isDrop = a => a.type === 'rising' || a.type === 'slow' || a.type === 'sprint';
-function endAnom() {
+function endAnom(why) {
+  if (anom && why === 'missed') {
+    const rv = LV().reveal, name = ANOMS[anom.type][1];
+    if (rv === 'show') { missed = {box: anomBox(), t: simT}; toast(`Missed: ${name}`); }
+    else if (rv === 'say') toast('Missed one');
+  }
   if (anom && (isDrop(anom) || anom.type === 'twin')) newCol(LAY[2], anom.col, false);
   anom = null;
   const every = {often: 12, normal: 30, rare: 60}[S.anomEvery] || 30;
@@ -392,14 +411,15 @@ function anomUpdate(dt) {
     head[c] = -1e4; last[c] = -1e4;                 // keep the normal stream out of this column
     if (Math.random() < dt * 6) anom.slots[rand(anom.len)] = randSlot();
     const gone = anom.dir < 0 ? anom.y + anom.len < 0 : anom.y - anom.len > rows;
-    if (gone && !anom.found) { endAnom(); return; }
+    if (gone && !anom.found) { endAnom('missed'); return; }
   } else if (ty === 'repeat') {
     for (let r = 0; r < rows; r++) if (b[r * cols + c] > 0) g[r * cols + c] = anom.slot;
   } else {                                          // twin
     for (let r = 0; r < rows; r++) { b[r * cols + c] = b[r * cols + c - 1]; g[r * cols + c] = g[r * cols + c - 1]; }
     head[c] = head[c - 1]; last[c] = last[c - 1];
   }
-  if (anom.found ? anom.t - anom.found > 1.2 : anom.t > anom.dur) endAnom();
+  if (anom.found) { if (anom.t - anom.found > 1.2) endAnom(); }
+  else if (anom.t > anom.dur) endAnom('missed');
 }
 function anomBox() {           // the area a tap must hit, in canvas pixels
   const L = LAY[2], {cols, rows, b, cell} = L, c = anom.col;
@@ -422,7 +442,7 @@ function hitAnom(x, y) {
   const pad = Math.max(LAY[2].cell * 1.2, 22);    // finger-sized tolerance
   if (x < bx.x0 - pad || x > bx.x1 + pad || y < bx.y0 - pad || y > bx.y1 + pad) return false;
   anom.found = anom.t; anom.box = bx;
-  score.found++; saveScore(); showScore(ANOMS[anom.type][1]);
+  score.found++; score.types = score.types || {}; score.types[anom.type] = 1; saveScore(); showScore(ANOMS[anom.type][1]);
   return true;
 }
 const tc = document.createElement('canvas'), tctx = tc.getContext('2d');
@@ -462,24 +482,37 @@ function drawAnom() {
     const r = Math.floor(anom.y);
     if (r >= 0 && r < rows) blit(ctx, A, leadSlot(anom.slots[0]), cx, (r + .5) * cell, 1);
   }
-  if (anom.found && anom.box) {                  // corner brackets around what you found
-    const f = Math.max(0, 1 - (anom.t - anom.found) / 1.2), bx = anom.box, p = 6, l = Math.min(14, cell);
-    const x0 = bx.x0 - p, x1 = bx.x1 + p, y0 = bx.y0 - p, y1 = bx.y1 + p;
-    ctx.globalAlpha = f; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.beginPath();
-    ctx.moveTo(x0, y0 + l); ctx.lineTo(x0, y0); ctx.lineTo(x0 + l, y0);
-    ctx.moveTo(x1 - l, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + l);
-    ctx.moveTo(x1, y1 - l); ctx.lineTo(x1, y1); ctx.lineTo(x1 - l, y1);
-    ctx.moveTo(x0 + l, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - l);
-    ctx.stroke(); ctx.globalAlpha = 1;
+  if (anom.found && anom.box) brackets(anom.box, Math.max(0, 1 - (anom.t - anom.found) / 1.2), '#ffffff');
+  else if (LV().hint && anom.t > Math.min(4, anom.dur * 0.4)) {        // easy: a faint pulse once you've had a go
+    const bx = anomBox();
+    if (bx) brackets(bx, 0.32 + 0.2 * Math.sin(anom.t * 5), '#ffffff');
   }
 }
+function drawMissed() {
+  if (!missed) return;
+  const f = 1 - (simT - missed.t) / 1.6;
+  if (f <= 0) { missed = null; return; }
+  if (missed.box) brackets(missed.box, f * 0.7, '#9aa');
+}
+function brackets(bx, alpha, color) {
+  const p = 6, l = Math.min(14, LAY[2].cell), x0 = bx.x0 - p, x1 = bx.x1 + p, y0 = bx.y0 - p, y1 = bx.y1 + p;
+  ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.moveTo(x0, y0 + l); ctx.lineTo(x0, y0); ctx.lineTo(x0 + l, y0);
+  ctx.moveTo(x1 - l, y0); ctx.lineTo(x1, y0); ctx.lineTo(x1, y0 + l);
+  ctx.moveTo(x1, y1 - l); ctx.lineTo(x1, y1); ctx.lineTo(x1 - l, y1);
+  ctx.moveTo(x0 + l, y1); ctx.lineTo(x0, y1); ctx.lineTo(x0, y1 - l);
+  ctx.stroke(); ctx.globalAlpha = 1;
+}
 let toastT;
+function toast(text) {
+  hint.textContent = text; hint.classList.remove('off'); clearTimeout(toastT);
+  toastT = setTimeout(() => hint.classList.add('off'), 2200);
+}
 function showScore(name) {
   $('score').textContent = score.seen ? `Found ${score.found} of ${score.seen}` : 'None yet';
-  if (!name) return;
-  hint.textContent = `Found: ${name} · ${score.found} of ${score.seen}`;
-  hint.classList.remove('off'); clearTimeout(toastT);
-  toastT = setTimeout(() => hint.classList.add('off'), 2200);
+  const got = score.types || {}, keys = Object.keys(ANOMS), n = keys.filter(t => got[t]).length;
+  $('types').textContent = `Types found: ${n} of ${keys.length}` + (n ? ' · ' + keys.filter(t => got[t]).map(t => ANOMS[t][1]).join(', ') : '') + (n < keys.length ? ` · ${keys.length - n} still hidden` : ' · all found!');
+  if (name) toast(`Found: ${name} · ${score.found} of ${score.seen}`);
 }
 
 /* ---------- touch: part the rain ---------- */
@@ -561,7 +594,7 @@ function draw(now) {
       if (mask[j]) blit(ctx, A, leadSlot(g[j]), cx, cy, 0.7 * part(cx, cy));
     }
   }
-  drawAnom();
+  drawAnom(); drawMissed();
   // 6. hidden message, decoding left to right
   const text = S.msg.trim();
   if (!msg && text && now >= msgNext) {
@@ -595,7 +628,7 @@ function draw(now) {
 }
 
 let showEdges = false;
-const VERSION = 'v8';
+const VERSION = 'v9';
 function info() {
   const ps = getComputedStyle($('probe')), px = k => Math.round(parseFloat(ps[k]) || 0);
   const mode = matchMedia('(display-mode: standalone)').matches ? 'standalone' : matchMedia('(display-mode: fullscreen)').matches ? 'fullscreen' : 'browser';
@@ -618,7 +651,7 @@ sw.innerHTML = COLORS.map((c, i) => `<button aria-label="${c.n}" data-i="${i}" s
 function syncUI() {
   for (const k of ['speed', 'size', 'trail']) { $(k).value = S[k]; $(k + 'O').textContent = S[k]; }
   for (const k of ['mirror', 'depth', 'clock', 'wake', 'saver', 'anom']) $(k).checked = !!S[k];
-  $('anomEvery').value = S.anomEvery; showScore(false);
+  $('anomEvery').value = S.anomEvery; $('level').value = S.level; showScore(false);
   $('set').value = S.set; $('custom').value = S.custom; $('custom').hidden = S.set !== 'custom';
   $('msg').value = S.msg; $('every').value = String(S.every);
   sw.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', +b.dataset.i === S.color));
@@ -647,6 +680,7 @@ $('saver').addEventListener('change', e => { S.saver = e.target.checked; save();
 $('edges').addEventListener('change', e => { showEdges = e.target.checked; });
 $('anom').addEventListener('change', e => { S.anom = e.target.checked; save(); if (S.anom) anomNext = simT + 5; });
 $('anomEvery').addEventListener('change', e => { S.anomEvery = e.target.value; save(); if (!anom) endAnom(); });
+$('level').addEventListener('change', e => { S.level = e.target.value; save(); if (anom && !LV().types.includes(anom.type)) endAnom(); });
 
 // keep the screen on
 let wl = null;
